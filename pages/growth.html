@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Growth Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root=".." data-page="growth">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    const bodyEl = DH_UI.initShell(
+      'growth',
+      'Growth Dashboard',
+      'MoM & YoY velocity, launch-month cohorts, country momentum & top movers'
+    );
+    const M = DH_METRICS, C = DH_CHARTS, U = DH_UI;
+
+    function render() {
+      C.disposeAll();
+      const ds = M.getDataset();
+      const f = U.getFilters();
+      const rows = U.filterRows(ds.rows, f);
+      const R_cur = rows.filter(r => r.month === f.month);
+      U.updateSummary(R_cur.length, f.month);
+      if (!R_cur.length) { U.renderEmptyState(bodyEl); return; }
+
+      const idx = ds.months.indexOf(f.month);
+      const monthsUpTo = ds.months.slice(0, idx + 1);
+      const cur = M.aggregate(rows, f.month);
+      const prev = idx > 0 ? M.aggregate(rows, ds.months[idx - 1]) : null;
+      const ly = idx >= 12 ? M.aggregate(rows, ds.months[idx - 12]) : null;
+      const mom = prev && prev.total_sales ? (cur.total_sales / prev.total_sales - 1) * 100 : null;
+      const yoy = ly && ly.total_sales ? (cur.total_sales / ly.total_sales - 1) * 100 : null;
+
+      const growing = R_cur.filter(r => r.mom !== null && r.mom > 0).length;
+      const declining = R_cur.filter(r => r.mom !== null && r.mom < 0).length;
+      const fastGrowing = R_cur.filter(r => r.status_mom === 'Fast Growing').length;
+      const stable = R_cur.filter(r => r.status_mom === 'Stable').length;
+      const decStatus = R_cur.filter(r => r.status_mom === 'Declining').length;
+
+      const kpis = [
+        { label: 'Portfolio MoM %', value: M.fmt.pctSign(mom, 2), deltaHtml: `<span class="kpi-delta delta-flat">${M.fmt.shortMonth(f.month)}</span>` },
+        { label: 'Portfolio YoY %', value: M.fmt.pctSign(yoy, 2), deltaHtml: `<span class="kpi-delta delta-flat">YoY starts Nov 2026</span>` },
+        { label: 'Growing SKUs (MoM>0)', value: growing, href: U.flagUrl('fast_growing') },
+        { label: 'Declining SKUs (MoM<0)', value: declining, href: U.flagUrl('neg_mom') },
+        { label: 'Fast Growing (>+20%)', value: fastGrowing, href: U.flagUrl('fast_growing') },
+        { label: 'Stable SKUs (±20%)', value: stable }
+      ];
+
+      bodyEl.innerHTML = `
+        <div class="grid-12">${kpis.map(k => `<div class="col-4">${U.kpiCard(k)}</div>`).join('')}</div>
+
+        <div class="grid-12">
+          <div class="col-8">
+            <div class="card">
+              <div class="card-header"><div><h2 class="card-title">MoM / YoY Growth Trend</h2><p class="card-takeaway">YoY comparison begins in Nov 2026 (first month with 12-month history)</p></div></div>
+              <div id="dualLine" class="chart-box"></div>
+            </div>
+          </div>
+          <div class="col-4">
+            <div class="card">
+              <div class="card-header"><div><h2 class="card-title">Growth Status Mix (MoM)</h2><p class="card-takeaway">Fast Growing (&gt;20%), Stable, Declining (&lt;−20%)</p></div></div>
+              <div id="statusDonut" class="chart-box"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card">
+              <div class="card-header"><div><h2 class="card-title">Previous vs Current Sales</h2><p class="card-takeaway">Points above diagonal line grew MoM; click to inspect SKU</p></div></div>
+              <div id="prevCurScatter" class="chart-box"></div>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="card">
+              <div class="card-header"><div><h2 class="card-title">Country × Month MoM Heatmap</h2><p class="card-takeaway">Regional growth consistency over time</p></div></div>
+              <div id="countryHeat" class="chart-box"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header"><div><h2 class="card-title">Growth Cohort Trend (Indexed to Nov 2025 = 100)</h2><p class="card-takeaway">SKU cohorts grouped by launch month — separates true demand from new-launch ramp-up</p></div></div>
+          <div id="cohortChart" class="chart-box"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Top Movers Table</h2><p class="card-takeaway">Click any row to open SKU Deep Dive</p></div></div>
+          <div id="moversTable"></div>
+        </div>
+      `;
+
+      // Dual line MoM / YoY
+      const momData = monthsUpTo.map((m, i) => {
+        if (i === 0) return null;
+        const p = M.aggregate(rows, monthsUpTo[i - 1]).total_sales;
+        return p ? +((M.aggregate(rows, m).total_sales / p - 1) * 100).toFixed(1) : null;
+      });
+      const yoyData = monthsUpTo.map((m, i) => {
+        if (i < 12) return null;
+        const l = M.aggregate(rows, monthsUpTo[i - 12]).total_sales;
+        return l ? +((M.aggregate(rows, m).total_sales / l - 1) * 100).toFixed(1) : null;
+      });
+      C.mount('dualLine', {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, textStyle: { fontSize: 11 } },
+        grid: { left: 10, right: 14, top: 32, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: '{value}%' } },
+        series: [
+          { name: 'MoM %', type: 'line', smooth: true, data: momData, itemStyle: { color: C.PALETTE.primary }, lineStyle: { width: 2.5 } },
+          { name: 'YoY %', type: 'line', smooth: false, data: yoyData, itemStyle: { color: C.PALETTE.emerald }, symbolSize: 8 }
+        ]
+      });
+
+      // Status Donut
+      C.mount('statusDonut', {
+        tooltip: { trigger: 'item', formatter: '{b}: {c} SKUs ({d}%)' },
+        legend: { bottom: 0, textStyle: { fontSize: 11 } },
+        series: [{
+          type: 'pie', radius: ['48%', '72%'], center: ['50%', '44%'], label: { show: false },
+          data: [
+            { name: 'Fast Growing', value: fastGrowing, itemStyle: { color: C.PALETTE.emerald } },
+            { name: 'Stable', value: stable, itemStyle: { color: C.PALETTE.sky } },
+            { name: 'Declining', value: decStatus, itemStyle: { color: C.PALETTE.red } }
+          ].filter(d => d.value > 0)
+        }]
+      });
+
+      // Scatter prev vs cur
+      const maxS = Math.max(...R_cur.map(r => Math.max(r.prev_sales || 0, r.total_sales)));
+      const colorMap = { 'Fast Growing': C.PALETTE.emerald, 'Stable': C.PALETTE.primary, 'Declining': C.PALETTE.red };
+      C.mount('prevCurScatter', {
+        tooltip: { formatter: p => `<strong>${p.data.sku}</strong><br/>Prev: ${M.fmt.cur(p.data.value[0])}<br/>Curr: ${M.fmt.cur(p.data.value[1])}<br/>MoM: ${M.fmt.pctSign(p.data.mom)}` },
+        grid: { left: 10, right: 16, top: 18, bottom: 26, containLabel: true },
+        xAxis: { type: 'value', name: 'Previous ($)', nameLocation: 'middle', nameGap: 20, axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        yAxis: { type: 'value', name: 'Current ($)', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        series: [
+          { type: 'line', data: [[0, 0], [maxS, maxS]], silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: '#94a3b8' } },
+          { type: 'scatter', symbolSize: 14, data: R_cur.map(r => ({ value: [+(r.prev_sales || 0).toFixed(0), +r.total_sales.toFixed(0)], sku: r.sku, mom: r.mom, itemStyle: { color: colorMap[r.status_mom] } })) }
+        ]
+      }, p => { if (p.data && p.data.sku) window.location.href = U.skuUrl(p.data.sku); });
+
+      // Country heatmap
+      const countries = [...new Set(rows.map(r => r.country))].sort();
+      const chData = [];
+      countries.forEach((ctry, y) => {
+        monthsUpTo.forEach((m, x) => {
+          if (x === 0) return;
+          const pS = M.sum(rows.filter(r => r.country === ctry && r.month === monthsUpTo[x - 1]), 'total_sales');
+          const cS = M.sum(rows.filter(r => r.country === ctry && r.month === m), 'total_sales');
+          const g = pS ? +((cS / pS - 1) * 100).toFixed(1) : 0;
+          chData.push([x - 1, y, g]);
+        });
+      });
+      C.mount('countryHeat', {
+        tooltip: { formatter: p => `${countries[p.value[1]]} · ${M.fmt.shortMonth(monthsUpTo[p.value[0] + 1])}: ${p.value[2] > 0 ? '+' : ''}${p.value[2]}%` },
+        grid: { left: 40, right: 12, top: 10, bottom: 32 },
+        xAxis: { type: 'category', data: monthsUpTo.slice(1).map(M.fmt.shortMonth), axisLabel: { fontSize: 10 } },
+        yAxis: { type: 'category', data: countries, axisLabel: { fontSize: 11, fontWeight: 600 } },
+        visualMap: { min: -25, max: 35, show: false, inRange: { color: ['#ef4444', '#f8fafc', '#10b981'] } },
+        series: [{ type: 'heatmap', data: chData, label: { show: true, fontSize: 9.5, formatter: p => `${p.value[2] > 0 ? '+' : ''}${p.value[2]}%` } }]
+      });
+
+      // Cohort trend indexed to Nov 2025 = 100
+      const cohorts = [...new Set(R_cur.map(r => r.launch))].sort();
+      const cohortSeries = cohorts.map(coh => {
+        const base = M.sum(rows.filter(r => r.launch === coh && r.month === ds.months[0]), 'total_sales') || 1;
+        return {
+          name: coh, type: 'line', smooth: true,
+          data: monthsUpTo.map(m => +(M.sum(rows.filter(r => r.launch === coh && r.month === m), 'total_sales') / base * 100).toFixed(1))
+        };
+      });
+      C.mount('cohortChart', {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, type: 'scroll', textStyle: { fontSize: 11 } },
+        grid: { left: 10, right: 14, top: 32, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', name: 'Index (100)', axisLabel: { fontSize: 10 } },
+        series: cohortSeries
+      });
+
+      U.renderTable('moversTable', R_cur, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong><div style="font-size:11px;color:#64748b;">${r.name}</div>` },
+        { key: 'prev_sales', label: 'Previous', num: true, render: r => M.fmt.cur(r.prev_sales) },
+        { key: 'total_sales', label: 'Current', num: true, render: r => M.fmt.cur(r.total_sales) },
+        { key: 'mom', label: 'MoM %', num: true, render: r => M.fmt.pctSign(r.mom) },
+        { key: 'yoy', label: 'YoY %', num: true, render: r => M.fmt.pctSign(r.yoy) },
+        { key: 'status_mom', label: 'Status', render: r => U.statusBadge(r.status_mom) }
+      ], { defaultSort: 'mom', csvName: `datahive_growth_movers_${f.month}.csv`, onRowClick: r => window.location.href = U.skuUrl(r.sku) });
+    }
+
+    window.__DH_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

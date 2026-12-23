@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — E-Commerce PnL</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'ecommerce', sub: 'pnl', countryTabs: true,
+      title: 'E-Commerce — PnL Statement',
+      subtitle: 'Actual vs AOP variance table & SKU-level CM1 / CM2 / CM3 profitability breakdown'
+    });
+    function render() {
+      const c = DH_PORTAL.getCountry();
+      const rows = DH_DEPT_DATA.getEcommerceRows(c.code);
+      const sum = k => rows.reduce((t, r) => t + r[k], 0);
+      const ns = sum('total_sales'), cogs = sum('cogs'), cm1 = sum('cm1'), fba = sum('fbaFees'), stor = sum('storage'), ads = sum('ad_spend'), cm2 = sum('cm2'), cm3 = sum('cm3');
+
+      const summary = [
+        { metric: 'Net Sales', actual: ns, aop: ns * 0.96 },
+        { metric: 'COGS', actual: cogs, aop: cogs * 1.01 },
+        { metric: 'CM1 (Gross Margin)', actual: cm1, aop: cm1 * 0.95 },
+        { metric: 'FBA & Selling Fees', actual: fba, aop: fba * 0.98 },
+        { metric: 'Storage Fee', actual: stor, aop: stor * 0.90 },
+        { metric: 'CM2', actual: cm2, aop: cm2 * 0.97 },
+        { metric: 'Ad Spend', actual: ads, aop: ads * 0.92 },
+        { metric: 'CM3 (Contribution)', actual: cm3, aop: cm3 * 0.99 }
+      ].map(x => ({ ...x, var: x.actual - x.aop, varPct: x.aop ? ((x.actual - x.aop) / x.aop * 100) : 0 }));
+
+      root.innerHTML = `
+        <div class="grid-12">
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Net Sales', value: DH_PORTAL.fmtCur(ns, c) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'CM1', value: DH_PORTAL.fmtCur(cm1, c), deltaHtml: `<span class="kpi-delta delta-flat">${(cm1/ns*100).toFixed(1)}%</span>` })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'CM2', value: DH_PORTAL.fmtCur(cm2, c), deltaHtml: `<span class="kpi-delta delta-flat">${(cm2/ns*100).toFixed(1)}%</span>` })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'CM3', value: DH_PORTAL.fmtCur(cm3, c), deltaHtml: `<span class="kpi-delta delta-flat">${(cm3/ns*100).toFixed(1)}%</span>` })}</div>
+        </div>
+        <div class="card" style="margin-bottom:16px;"><div class="card-header"><h2 class="card-title">Actual vs AOP Summary (${c.name})</h2></div><div id="aopTbl"></div></div>
+        <div class="card"><div class="card-header"><h2 class="card-title">PnL Detailed Metrics by SKU</h2></div><div id="pnlSkuTbl"></div></div>
+      `;
+      DH_UI.renderTable('aopTbl', summary, [
+        { key: 'metric', label: 'Metric', render: r => `<strong>${r.metric}</strong>` },
+        { key: 'actual', label: 'Actual', num: true, render: r => DH_PORTAL.fmtCur(r.actual, c) },
+        { key: 'aop', label: 'AOP', num: true, render: r => DH_PORTAL.fmtCur(r.aop, c) },
+        { key: 'var', label: 'Variance', num: true, render: r => DH_PORTAL.fmtCur(r.var, c) },
+        { key: 'varPct', label: 'Variance %', num: true, render: r => `${r.varPct > 0 ? '+' : ''}${r.varPct.toFixed(1)}%` }
+      ], { hideToolbar: true });
+      DH_UI.renderTable('pnlSkuTbl', rows, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'total_sales', label: 'Net Sales', num: true, render: r => DH_PORTAL.fmtCur(r.total_sales, c) },
+        { key: 'cogs', label: 'COGS', num: true, render: r => DH_PORTAL.fmtCur(r.cogs, c) },
+        { key: 'cm1', label: 'CM1', num: true, render: r => DH_PORTAL.fmtCur(r.cm1, c) },
+        { key: 'fbaFees', label: 'FBA Fees', num: true, render: r => DH_PORTAL.fmtCur(r.fbaFees, c) },
+        { key: 'storage', label: 'Storage', num: true, render: r => DH_PORTAL.fmtCur(r.storage, c) },
+        { key: 'ad_spend', label: 'Ad Spend', num: true, render: r => DH_PORTAL.fmtCur(r.ad_spend, c) },
+        { key: 'cm3', label: 'CM3', num: true, render: r => DH_PORTAL.fmtCur(r.cm3, c) }
+      ], { csvName: `pnl_${c.code}.csv` });
+    }
+    window.__DH_PORTAL_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

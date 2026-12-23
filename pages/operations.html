@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Operations Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root=".." data-page="operations">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    const bodyEl = DH_UI.initShell(
+      'operations',
+      'Operations Dashboard',
+      'Fulfillment flow Sankey, returns trend, return reason breakdown & warehouse capacity'
+    );
+    const M = DH_METRICS, C = DH_CHARTS, U = DH_UI;
+
+    function render() {
+      C.disposeAll();
+      const ds = M.getDataset();
+      const f = U.getFilters();
+      const rows = U.filterRows(ds.rows, f);
+      const R_cur = rows.filter(r => r.month === f.month);
+      U.updateSummary(R_cur.length, f.month);
+      if (!R_cur.length) { U.renderEmptyState(bodyEl); return; }
+
+      const idx = ds.months.indexOf(f.month);
+      const monthsUpTo = ds.months.slice(0, idx + 1);
+      const cur = M.aggregate(rows, f.month);
+
+      const kpis = [
+        { label: 'Returns (Units)', value: M.fmt.num(cur.returns), deltaHtml: `<span class="kpi-delta delta-flat">${M.fmt.pct(cur.return_rate, 2)} return rate</span>` },
+        { label: 'Reserved', value: M.fmt.num(cur.reserved) },
+        { label: 'Inbound', value: M.fmt.num(cur.inbound) },
+        { label: 'Warehouse', value: M.fmt.num(cur.warehouse) },
+        { label: 'FC Transfer', value: M.fmt.num(cur.fc_transfer) },
+        { label: 'Processing', value: M.fmt.num(cur.processing) },
+        { label: 'Receiving (= Inbound)', value: M.fmt.num(cur.inbound) }
+      ];
+
+      bodyEl.innerHTML = `
+        <div class="grid-12">${kpis.map(k => `<div class="col-3">${U.kpiCard(k)}</div>`).join('')}</div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header"><div><h2 class="card-title">Inventory Flow Sankey <span class="info-tip" title="Illustrative flow balancing Warehouse & Inbound into Sellable, Sales, and Closing stock">i</span></h2><p class="card-takeaway">Illustrative operational flow for ${M.fmt.shortMonth(f.month)}</p></div></div>
+          <div id="sankeyChart" class="chart-box tall"></div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Returns Trend (Units)</h2><p class="card-takeaway">Monthly returned unit volume</p></div></div><div id="retLine" class="chart-box"></div></div>
+          </div>
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Returns Reason Breakdown</h2><p class="card-takeaway">Separates operational defects from customer preference</p></div></div><div id="retDonut" class="chart-box"></div></div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Warehouse Quantity by SKU</h2><p class="card-takeaway">Click any bar to inspect SKU</p></div></div><div id="whBar" class="chart-box"></div></div>
+          </div>
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Reserved Inventory by SKU</h2><p class="card-takeaway">Units committed or held across fulfillment centers</p></div></div><div id="resBar" class="chart-box"></div></div>
+          </div>
+        </div>
+      `;
+
+      const whOther = Math.max(0, cur.warehouse - cur.reserved - cur.sellable);
+      const salesFlow = Math.min(cur.units, cur.sellable + cur.inbound);
+      const closing = Math.max(0, cur.sellable + cur.inbound - salesFlow);
+      C.mount('sankeyChart', {
+        tooltip: { trigger: 'item' },
+        series: [{
+          type: 'sankey', emphasis: { focus: 'adjacency' },
+          data: [
+            { name: 'Warehouse' }, { name: 'Inbound' }, { name: 'Reserved' },
+            { name: 'Sellable' }, { name: 'Other' }, { name: 'Sales' }, { name: 'Closing' }
+          ],
+          links: [
+            { source: 'Warehouse', target: 'Reserved', value: Math.max(1, cur.reserved) },
+            { source: 'Warehouse', target: 'Sellable', value: Math.max(1, cur.sellable) },
+            ...(whOther > 0 ? [{ source: 'Warehouse', target: 'Other', value: whOther }] : []),
+            { source: 'Inbound', target: 'Sellable', value: Math.max(1, cur.inbound) },
+            { source: 'Sellable', target: 'Sales', value: Math.max(1, salesFlow) },
+            ...(closing > 0 ? [{ source: 'Sellable', target: 'Closing', value: closing }] : [])
+          ],
+          lineStyle: { color: 'gradient', curveness: 0.45 }
+        }]
+      });
+
+      C.mount('retLine', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 10, right: 12, top: 20, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10 } },
+        series: [{ name: 'Returns', type: 'line', smooth: true, areaStyle: { opacity: 0.14 }, data: monthsUpTo.map(m => M.aggregate(rows, m).returns), itemStyle: { color: C.PALETTE.red } }]
+      });
+
+      C.mount('retDonut', {
+        tooltip: { trigger: 'item', formatter: '{b}: {c} units ({d}%)' },
+        legend: { bottom: 0, textStyle: { fontSize: 11 } },
+        series: [{
+          type: 'pie', radius: ['48%', '72%'], center: ['50%', '44%'], label: { show: false },
+          data: [
+            { name: 'Damaged', value: cur.ret_damaged, itemStyle: { color: C.PALETTE.red } },
+            { name: 'Wrong Item', value: cur.ret_wrong_item, itemStyle: { color: C.PALETTE.amber } },
+            { name: 'Changed Mind', value: cur.ret_changed_mind, itemStyle: { color: C.PALETTE.sky } },
+            { name: 'Quality Issue', value: cur.ret_quality, itemStyle: { color: C.PALETTE.violet } }
+          ]
+        }]
+      });
+
+      const byWh = R_cur.slice().sort((a, b) => b.warehouse - a.warehouse);
+      C.mount('whBar', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 8, right: 14, top: 16, bottom: 24, containLabel: true },
+        xAxis: { type: 'category', data: byWh.map(r => r.sku), axisLabel: { fontSize: 9.5, rotate: 35 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10 } },
+        series: [{ type: 'bar', data: byWh.map(r => r.warehouse), itemStyle: { color: C.PALETTE.primary, borderRadius: [4, 4, 0, 0] } }]
+      }, p => window.location.href = U.skuUrl(byWh[p.dataIndex].sku));
+
+      const byRes = R_cur.slice().sort((a, b) => b.reserved - a.reserved);
+      C.mount('resBar', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 8, right: 14, top: 16, bottom: 24, containLabel: true },
+        xAxis: { type: 'category', data: byRes.map(r => r.sku), axisLabel: { fontSize: 9.5, rotate: 35 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10 } },
+        series: [{ type: 'bar', data: byRes.map(r => r.reserved), itemStyle: { color: C.PALETTE.amber, borderRadius: [4, 4, 0, 0] } }]
+      }, p => window.location.href = U.skuUrl(byRes[p.dataIndex].sku));
+    }
+
+    window.__DH_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

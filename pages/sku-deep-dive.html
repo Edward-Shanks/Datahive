@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — SKU Deep Dive</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root=".." data-page="sku-deep-dive">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    const bodyEl = DH_UI.initShell(
+      'sku-deep-dive',
+      'SKU Deep Dive & Infographics',
+      'Search any SKU, inspect 13 executive tables, auto-generated actions & scorecard infographics'
+    );
+    const M = DH_METRICS, C = DH_CHARTS, U = DH_UI, R = DH_RULES;
+
+    let activeView = 'detail'; // detail | tables | infographics
+    let activeTableTab = 'top_rev';
+
+    const EXEC_TABS = [
+      { id: 'top_rev', label: 'Top Revenue', filter: () => true, sort: 'total_sales', dir: 'desc' },
+      { id: 'bot_rev', label: 'Bottom Revenue', filter: () => true, sort: 'total_sales', dir: 'asc' },
+      { id: 'overstock', label: 'Overstock', filter: r => r.inv_status === 'Overstock', sort: 'dos', dir: 'desc' },
+      { id: 'understock', label: 'Understock', filter: r => r.inv_status === 'Understock', sort: 'dos', dir: 'asc' },
+      { id: 'high_storage', label: 'High Storage', filter: r => r.storage_ratio > 5, sort: 'storage_cost', dir: 'desc' },
+      { id: 'declining_yoy', label: 'Declining YoY', filter: r => r.yoy !== null && r.yoy < 0, sort: 'yoy', dir: 'asc' },
+      { id: 'fast_growing', label: 'Fast Growing', filter: r => r.status_mom === 'Fast Growing', sort: 'mom', dir: 'desc' },
+      { id: 'high_tacos', label: 'High TACOS', filter: r => r.tacos > 20, sort: 'tacos', dir: 'desc' },
+      { id: 'high_acos', label: 'High ACOS', filter: r => r.acos > 40, sort: 'acos', dir: 'desc' },
+      { id: 'low_roas', label: 'Low ROAS', filter: r => r.roas !== null && r.roas < 2.5, sort: 'roas', dir: 'asc' },
+      { id: 'organic_winners', label: 'Organic Winners', filter: r => r.ad_dep_type === 'Strong Organic SKU', sort: 'organic_sales', dir: 'desc' },
+      { id: 'returns', label: 'Returns Analysis', filter: r => r.return_rate > 0, sort: 'return_rate', dir: 'desc' },
+      { id: 'age_risk', label: 'Age Risk', filter: r => r.age_risk !== 'Healthy', sort: 'aged_pct', dir: 'desc' }
+    ];
+
+    function render() {
+      C.disposeAll();
+      const ds = M.getDataset();
+      const f = U.getFilters();
+      const rows = U.filterRows(ds.rows, f);
+      const R_cur = rows.filter(r => r.month === f.month);
+      U.updateSummary(R_cur.length, f.month);
+      if (!R_cur.length) { U.renderEmptyState(bodyEl); return; }
+
+      if (f.flag) activeView = 'tables';
+      const idx = ds.months.indexOf(f.month);
+      const monthsUpTo = ds.months.slice(0, idx + 1);
+
+      const selectedSku = (f.sku && R_cur.some(r => r.sku === f.sku)) ? f.sku : R_cur[0].sku;
+      const skuRow = R_cur.find(r => r.sku === selectedSku);
+      const skuHistory = rows.filter(r => r.sku === selectedSku && r.month <= f.month);
+
+      const flagBanner = f.flag ? `
+        <div class="callout">
+          <span><strong>Drill-through filter active:</strong> Showing ${R.getFlagLabel(f.flag)} (${R_cur.filter(R.getFlagPredicate(f.flag)).length} SKUs)</span>
+          <button class="btn btn-sm" onclick="DH_UI.applyFilterUpdate({flag:''})">Clear Flag</button>
+        </div>` : '';
+
+      bodyEl.innerHTML = `
+        <div class="card" style="margin-bottom:16px;padding:12px 16px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <label for="skuSelect" style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748b;">Select SKU</label>
+              <select id="skuSelect" class="filter-select" style="min-width:240px;">
+                ${R_cur.map(r => `<option value="${r.sku}" ${r.sku === selectedSku ? 'selected' : ''}>${r.sku} — ${r.name} (${r.country} · ${r.platform})</option>`).join('')}
+              </select>
+              ${U.statusBadge(skuRow.sku_type)}
+              ${U.statusBadge(skuRow.inv_status)}
+            </div>
+            <div class="tabs" style="margin:0;border:0;padding:0;">
+              <button class="tab-btn ${activeView === 'detail' ? 'active' : ''}" data-view="detail">SKU Detail</button>
+              <button class="tab-btn ${activeView === 'tables' ? 'active' : ''}" data-view="tables">Executive Tables (13)</button>
+              <button class="tab-btn ${activeView === 'infographics' ? 'active' : ''}" data-view="infographics">Scorecard & Infographics</button>
+            </div>
+          </div>
+        </div>
+
+        ${flagBanner}
+        <div id="viewContainer"></div>
+      `;
+
+      document.getElementById('skuSelect').addEventListener('change', e => {
+        activeView = 'detail';
+        U.applyFilterUpdate({ sku: e.target.value, flag: '' });
+      });
+      bodyEl.querySelectorAll('.tab-btn[data-view]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeView = btn.dataset.view;
+          render();
+        });
+      });
+
+      const vc = document.getElementById('viewContainer');
+
+      if (activeView === 'detail') {
+        renderDetailView(vc, skuRow, skuHistory, R_cur);
+      } else if (activeView === 'tables') {
+        renderTablesView(vc, R_cur, f);
+      } else {
+        renderInfographicsView(vc, rows, R_cur, skuHistory, monthsUpTo, f, ds);
+      }
+    }
+
+    function renderDetailView(vc, s, hist, R_cur) {
+      const alerts = R.getSkuAlerts(s);
+      const kpis = [
+        { label: 'Revenue', value: M.fmt.cur(s.total_sales), deltaHtml: M.fmt.deltaHtml(s.mom) },
+        { label: 'Units', value: M.fmt.num(s.units) },
+        { label: 'Growth (YoY)', value: M.fmt.pctSign(s.yoy, 1) },
+        { label: 'ROAS', value: M.fmt.x(s.roas, 2) },
+        { label: 'TACOS %', value: M.fmt.pct(s.tacos, 1) },
+        { label: 'Sellable Inv', value: M.fmt.num(s.sellable), deltaHtml: `<span class="kpi-delta delta-flat">DOS ${M.fmt.num(s.dos, 0)}d</span>` },
+        { label: 'Aged Inv %', value: M.fmt.pct(s.aged_pct, 1), deltaHtml: `<span class="kpi-delta delta-flat">${s.age_risk}</span>` },
+        { label: 'Est. Storage', value: M.fmt.cur(s.storage_cost) },
+        { label: 'Active Alerts', value: alerts.length, deltaHtml: `<span class="kpi-delta ${alerts.length ? 'delta-down' : 'delta-up'}">${alerts.length ? 'Needs review' : 'Healthy'}</span>` },
+        { label: 'Returns', value: M.fmt.num(s.returns), deltaHtml: `<span class="kpi-delta delta-flat">${M.fmt.pct(s.return_rate, 1)} rate</span>` }
+      ];
+
+      const recs = R.buildRecommendations(R_cur);
+
+      vc.innerHTML = `
+        <div class="grid-12">${kpis.map(k => `<div class="col-3">${U.kpiCard(k)}</div>`).join('')}</div>
+
+        <div class="grid-12">
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">${s.sku} — Revenue Trend</h2></div><div id="sRev" class="chart-box short"></div></div></div>
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">${s.sku} — Sellable Inventory Trend</h2></div><div id="sInv" class="chart-box short"></div></div></div>
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">${s.sku} — Ads (Spend vs Sales)</h2></div><div id="sAds" class="chart-box short"></div></div></div>
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">${s.sku} — Current Age Buckets</h2></div><div id="sAge" class="chart-box short"></div></div></div>
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">${s.sku} — MoM Growth %</h2></div><div id="sGrw" class="chart-box short"></div></div></div>
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">${s.sku} — Organic vs Ad Sales</h2></div><div id="sOrg" class="chart-box short"></div></div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Auto-Generated Recommendations (Portfolio)</h2><p class="card-takeaway">Sorted High priority first, then by revenue impact</p></div></div>
+          <div id="skuRecTbl"></div>
+        </div>
+      `;
+
+      const lbls = hist.map(r => M.fmt.shortMonth(r.month));
+      C.mount('sRev', { tooltip: { trigger: 'axis' }, grid: { left: 10, right: 12, top: 14, bottom: 20, containLabel: true }, xAxis: { type: 'category', data: lbls, axisLabel: { fontSize: 10 } }, yAxis: { type: 'value', axisLabel: { fontSize: 10 } }, series: [{ type: 'line', smooth: true, areaStyle: { opacity: 0.14 }, data: hist.map(r => +r.total_sales.toFixed(0)), itemStyle: { color: C.PALETTE.primary } }] });
+      C.mount('sInv', { tooltip: { trigger: 'axis' }, grid: { left: 10, right: 12, top: 14, bottom: 20, containLabel: true }, xAxis: { type: 'category', data: lbls, axisLabel: { fontSize: 10 } }, yAxis: { type: 'value', axisLabel: { fontSize: 10 } }, series: [{ type: 'line', smooth: true, data: hist.map(r => r.sellable), itemStyle: { color: C.PALETTE.sky } }] });
+      C.mount('sAds', { tooltip: { trigger: 'axis' }, legend: { top: 0, textStyle: { fontSize: 10.5 } }, grid: { left: 10, right: 12, top: 28, bottom: 20, containLabel: true }, xAxis: { type: 'category', data: lbls, axisLabel: { fontSize: 10 } }, yAxis: { type: 'value', axisLabel: { fontSize: 10 } }, series: [{ name: 'Ad Sales', type: 'line', smooth: true, data: hist.map(r => +r.ad_sales.toFixed(0)), itemStyle: { color: C.PALETTE.emerald } }, { name: 'Ad Spend', type: 'line', smooth: true, data: hist.map(r => +r.ad_spend.toFixed(0)), itemStyle: { color: C.PALETTE.amber } }] });
+      C.mount('sAge', { tooltip: { trigger: 'axis' }, grid: { left: 10, right: 12, top: 14, bottom: 20, containLabel: true }, xAxis: { type: 'category', data: M.AGE_LABELS, axisLabel: { fontSize: 10 } }, yAxis: { type: 'value', axisLabel: { fontSize: 10 } }, series: [{ type: 'bar', data: M.AGE.map((k, i) => ({ value: s[k], itemStyle: { color: i >= 4 ? C.PALETTE.red : i === 3 ? C.PALETTE.amber : C.PALETTE.sky, borderRadius: [4, 4, 0, 0] } })) }] });
+      C.mount('sGrw', { tooltip: { trigger: 'axis' }, grid: { left: 10, right: 12, top: 14, bottom: 20, containLabel: true }, xAxis: { type: 'category', data: lbls, axisLabel: { fontSize: 10 } }, yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: '{value}%' } }, series: [{ type: 'line', smooth: true, data: hist.map(r => r.mom != null ? +r.mom.toFixed(1) : null), itemStyle: { color: C.PALETTE.violet } }] });
+      C.mount('sOrg', { tooltip: { trigger: 'axis' }, legend: { top: 0, textStyle: { fontSize: 10.5 } }, grid: { left: 10, right: 12, top: 28, bottom: 20, containLabel: true }, xAxis: { type: 'category', data: lbls, axisLabel: { fontSize: 10 } }, yAxis: { type: 'value', axisLabel: { fontSize: 10 } }, series: [{ name: 'Organic', type: 'line', stack: 'x', areaStyle: { opacity: 0.45 }, data: hist.map(r => +r.organic_sales.toFixed(0)), itemStyle: { color: C.PALETTE.emerald } }, { name: 'Ad Sales', type: 'line', stack: 'x', areaStyle: { opacity: 0.45 }, data: hist.map(r => +r.ad_sales.toFixed(0)), itemStyle: { color: C.PALETTE.primary } }] });
+
+      U.renderTable('skuRecTbl', recs, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'problem', label: 'Problem' },
+        { key: 'rec', label: 'Recommendation' },
+        { key: 'owner', label: 'Owner' },
+        { key: 'priority', label: 'Priority', render: r => U.statusBadge(r.priority) }
+      ], { csvName: `datahive_sku_recommendations.csv`, onRowClick: r => { activeView = 'detail'; U.applyFilterUpdate({ sku: r.sku }); } });
+    }
+
+    function renderTablesView(vc, R_cur, f) {
+      const filteredByFlag = f.flag ? R_cur.filter(R.getFlagPredicate(f.flag)) : R_cur;
+      const tab = EXEC_TABS.find(t => t.id === activeTableTab) || EXEC_TABS[0];
+      const tableRows = f.flag ? filteredByFlag : R_cur.filter(tab.filter);
+
+      vc.innerHTML = `
+        <div class="card">
+          ${!f.flag ? `<div class="tabs">${EXEC_TABS.map(t => `<button class="tab-btn ${t.id === activeTableTab ? 'active' : ''}" data-tab="${t.id}">${t.label}</button>`).join('')}</div>` : ''}
+          <div id="execTblWrap"></div>
+        </div>
+      `;
+
+      vc.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
+        btn.addEventListener('click', () => { activeTableTab = btn.dataset.tab; renderTablesView(vc, R_cur, f); });
+      });
+
+      U.renderTable('execTblWrap', tableRows, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong><div style="font-size:11px;color:#64748b;">${r.name}</div>` },
+        { key: 'total_sales', label: 'Revenue', num: true, render: r => M.fmt.cur(r.total_sales) },
+        { key: 'mom', label: 'MoM', num: true, render: r => M.fmt.pctSign(r.mom) },
+        { key: 'yoy', label: 'YoY', num: true, render: r => M.fmt.pctSign(r.yoy) },
+        { key: 'contrib', label: 'Contrib %', num: true, render: r => M.fmt.pct(r.contrib, 1) },
+        { key: 'sellable', label: 'Inventory', num: true, render: r => M.fmt.num(r.sellable) },
+        { key: 'dos', label: 'DOS', num: true, render: r => r.dos != null ? r.dos.toFixed(0) + 'd' : '—' },
+        { key: 'tacos', label: 'TACOS', num: true, render: r => M.fmt.pct(r.tacos, 1) },
+        { key: 'roas', label: 'ROAS', num: true, render: r => M.fmt.x(r.roas, 2) },
+        { key: 'return_rate', label: 'Ret %', num: true, render: r => M.fmt.pct(r.return_rate, 1) },
+        { key: 'inv_status', label: 'Status', render: r => U.statusBadge(r.inv_status) },
+        { key: 'age_risk', label: 'Age Risk', render: r => U.statusBadge(r.age_risk) }
+      ], { defaultSort: tab.sort, defaultDir: tab.dir, csvName: `datahive_${f.flag || tab.id}_${f.month}.csv`, onRowClick: r => { activeView = 'detail'; U.applyFilterUpdate({ sku: r.sku, flag: '' }); } });
+    }
+
+    function renderInfographicsView(vc, rows, R_cur, skuHistory, monthsUpTo, f, ds) {
+      const h = M.health(rows, f.month, ds.months);
+      const cur = M.aggregate(rows, f.month);
+      const target = M.getBenchmarkTarget(rows, f.month, ds.months);
+      const revSpeed = target.value ? (cur.total_sales / target.value) * 100 : 0;
+      const invRiskPct = R_cur.filter(r => r.inv_status !== 'Healthy').length / R_cur.length * 100;
+      const agedPct = cur.sellable ? cur.aged / cur.sellable * 100 : 0;
+      const grossProfit = cur.total_sales - R_cur.reduce((t, r) => t + r.units * r.unit_cost, 0) - cur.ad_spend - cur.storage_cost;
+
+      vc.innerHTML = `
+        <div class="grid-12">
+          <div class="col-3"><div class="card"><div id="gHealth" class="chart-box tiny"></div></div></div>
+          <div class="col-3"><div class="card"><div id="gRev" class="chart-box tiny"></div></div></div>
+          <div class="col-3"><div class="card"><div id="gInv" class="chart-box tiny"></div></div></div>
+          <div class="col-3"><div class="card"><div id="gAds" class="chart-box tiny"></div></div></div>
+          <div class="col-3"><div class="card"><div id="gGrw" class="chart-box tiny"></div></div></div>
+          <div class="col-3"><div class="card"><div id="gOrg" class="chart-box tiny"></div></div></div>
+          <div class="col-3"><div class="card"><div id="gRisk" class="chart-box tiny"></div></div></div>
+          <div class="col-3"><div class="card"><div id="gAge" class="chart-box tiny"></div></div></div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Sales Funnel (Illustrative)</h2><p class="card-takeaway">Sessions → Units → Revenue → Gross Profit (equal-step widths)</p></div></div><div id="salesFunnel" class="chart-box"></div></div>
+          </div>
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Inventory Funnel</h2><p class="card-takeaway">Warehouse → Reserved → Inbound → Sellable → Sold (not strict stages)</p></div></div><div id="invFunnel" class="chart-box"></div></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header"><div><h2 class="card-title">Target vs Actual Bullet Charts</h2><p class="card-takeaway">Revenue, ROAS (3.0x), TACOS (≤15%), Sell-Through (35%), Instock (95%)</p></div></div>
+          <div class="grid-12" style="margin-bottom:0;">
+            <div class="col-6"><div id="bRev" style="height:82px;"></div></div>
+            <div class="col-6"><div id="bRoas" style="height:82px;"></div></div>
+            <div class="col-6"><div id="bTacos" style="height:82px;"></div></div>
+            <div class="col-6"><div id="bSt" style="height:82px;"></div></div>
+            <div class="col-6"><div id="bIn" style="height:82px;"></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Daily Sales Calendar Heatmap — ${skuHistory[0].sku} (Derived)</h2><p class="card-takeaway">Monthly SKU units split evenly by day (first units%days days get +1)</p></div></div>
+          <div id="calHeat" class="chart-box short"></div>
+        </div>
+      `;
+
+      C.mount('gHealth', C.gaugeOption(h.total, 'Health Score', { width: 10, fontSize: 20 }));
+      C.mount('gRev', C.gaugeOption(revSpeed, 'Rev vs Target %', { max: 140, unit: '%', width: 10, fontSize: 20, color: C.PALETTE.primary }));
+      C.mount('gInv', C.gaugeOption(h.inventory, 'Inventory Health', { width: 10, fontSize: 20 }));
+      C.mount('gAds', C.gaugeOption(h.ads, 'Ads Efficiency', { width: 10, fontSize: 20 }));
+      C.mount('gGrw', C.gaugeOption(h.growth, 'Growth Score', { width: 10, fontSize: 20 }));
+      C.mount('gOrg', C.gaugeOption(cur.organic_pct, 'Organic %', { unit: '%', width: 10, fontSize: 20, color: C.PALETTE.emerald }));
+      C.mount('gRisk', C.gaugeOption(invRiskPct, 'Inv Risk %', { unit: '%', width: 10, fontSize: 20, color: C.PALETTE.amber }));
+      C.mount('gAge', C.gaugeOption(agedPct, 'Aged % (>180d)', { unit: '%', width: 10, fontSize: 20, color: C.PALETTE.red }));
+
+      C.mount('salesFunnel', {
+        tooltip: { trigger: 'item' },
+        series: [{
+          type: 'funnel', sort: 'none', left: '10%', width: '80%',
+          label: { show: true, position: 'inside', color: '#fff', fontWeight: 600 },
+          data: [
+            { value: 100, name: `Sessions: ${M.fmt.num(cur.sessions)}` },
+            { value: 75, name: `Orders (Units): ${M.fmt.num(cur.units)}` },
+            { value: 50, name: `Revenue: ${M.fmt.cur(cur.total_sales)}` },
+            { value: 25, name: `Est. Gross Profit: ${M.fmt.cur(grossProfit)}` }
+          ]
+        }]
+      });
+
+      C.mount('invFunnel', {
+        tooltip: { trigger: 'item' },
+        series: [{
+          type: 'funnel', sort: 'none', left: '10%', width: '80%',
+          label: { show: true, position: 'inside', color: '#fff', fontWeight: 600 },
+          data: [
+            { value: 100, name: `Warehouse: ${M.fmt.num(cur.warehouse)}` },
+            { value: 80, name: `Reserved: ${M.fmt.num(cur.reserved)}` },
+            { value: 60, name: `Inbound: ${M.fmt.num(cur.inbound)}` },
+            { value: 40, name: `Sellable: ${M.fmt.num(cur.sellable)}` },
+            { value: 20, name: `Sold: ${M.fmt.num(cur.units)}` }
+          ]
+        }]
+      });
+
+      C.mount('bRev', C.bulletOption('Revenue ($k)', cur.total_sales / 1000, target.value / 1000, target.value / 1000 * 1.25, 'k'));
+      C.mount('bRoas', C.bulletOption('ROAS (x)', cur.roas || 0, 3.0, 5.0, 'x'));
+      C.mount('bTacos', C.bulletOption('TACOS (%)', cur.tacos || 0, 15.0, 30.0, '%', true));
+      C.mount('bSt', C.bulletOption('Sell-Through', cur.sell_through || 0, 35.0, 60.0, '%'));
+      C.mount('bIn', C.bulletOption('Instock Rate', cur.instock || 0, 95.0, 100.0, '%'));
+
+      const daily = M.getDailySales(skuHistory).map(d => [d[0], d[1]]);
+      const vals = daily.map(d => d[1]);
+      C.mount('calHeat', {
+        tooltip: { formatter: p => `${p.value[0]}: ${M.fmt.cur(p.value[1])}` },
+        visualMap: { min: Math.min(...vals), max: Math.max(...vals), show: false, inRange: { color: ['#eef2ff', '#818cf8', '#4f46e5'] } },
+        calendar: { range: [daily[0][0], daily[daily.length - 1][0]], cellSize: ['auto', 16], top: 24, left: 40, right: 20 },
+        series: [{ type: 'heatmap', coordinateSystem: 'calendar', data: daily }]
+      });
+    }
+
+    window.__DH_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

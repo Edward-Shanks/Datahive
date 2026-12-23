@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Risk Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root=".." data-page="risk">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    const bodyEl = DH_UI.initShell(
+      'risk',
+      'Risk Dashboard',
+      'Priority exception management — 10 automated SKU alerts, severity heatmap, risk matrix & register'
+    );
+    const M = DH_METRICS, C = DH_CHARTS, U = DH_UI, R = DH_RULES;
+
+    function render() {
+      C.disposeAll();
+      const ds = M.getDataset();
+      const f = U.getFilters();
+      const rows = U.filterRows(ds.rows, f);
+      const R_cur = rows.filter(r => r.month === f.month);
+      U.updateSummary(R_cur.length, f.month);
+      if (!R_cur.length) { U.renderEmptyState(bodyEl); return; }
+
+      const idx = ds.months.indexOf(f.month);
+      const monthsUpTo = ds.months.slice(0, idx + 1);
+
+      const alertSummary = R.RISK_ALERTS.map(a => ({
+        ...a,
+        count: R_cur.filter(r => a.test(r)).length
+      }));
+
+      // Build register
+      const register = [];
+      R_cur.forEach(r => {
+        R.getSkuAlerts(r).forEach(a => {
+          register.push({
+            sku: r.sku, name: r.name, issue: a.label, severity: a.severity,
+            owner: a.owner, rec: a.rec, revenue: r.total_sales
+          });
+        });
+      });
+      register.sort((a, b) => (a.severity === b.severity ? b.revenue - a.revenue : (a.severity === 'High' ? -1 : 1)));
+
+      bodyEl.innerHTML = `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Executive Alerts (10 Active Checks)</h2>
+              <p class="card-takeaway">High severity: TACOS, Negative Growth, Overstock, Storage Cost, Low ROAS · Click any alert to filter SKUs</p>
+            </div>
+          </div>
+          <div class="mini-kpi-strip">
+            ${alertSummary.map(a => `<a class="mini-kpi" href="${U.flagUrl(a.key)}" style="border-left:3px solid ${a.severity === 'High' ? '#ef4444' : '#f59e0b'};">
+              <div class="mini-kpi-label">${a.severity === 'High' ? '🔴' : '🟠'} ${a.label}</div>
+              <div class="mini-kpi-val">${a.count} SKU${a.count === 1 ? '' : 's'}</div>
+            </a>`).join('')}
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-7">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Alert Severity Heatmap (SKU × Alert)</h2><p class="card-takeaway">Click any cell to open SKU Deep Dive</p></div></div><div id="riskHeat" class="chart-box tall"></div></div>
+          </div>
+          <div class="col-5">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Risk Matrix (Impact vs Probability)</h2><p class="card-takeaway">X: Active alerts ÷ 10 · Y: Revenue contribution %</p></div></div><div id="riskMatrix" class="chart-box tall"></div></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header"><div><h2 class="card-title">Risk Trend Over Time (Monthly)</h2><p class="card-takeaway">Red = ≥2 alerts · Orange = 1 alert · Green = 0 alerts (monthly snapshot data)</p></div></div>
+          <div id="riskTrend" class="chart-box short"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Traffic Light Risk Register</h2><p class="card-takeaway">${register.length} active SKU-issue entries assigned to functional owners</p></div></div>
+          <div id="regTbl"></div>
+        </div>
+      `;
+
+      // Heatmap
+      const sorted = R_cur.slice().sort((a, b) => R.getSkuAlerts(b).length - R.getSkuAlerts(a).length);
+      const shortLabels = ['TACOS','NegMoM','DecYoY','LowStk','OvrStk','Storage','Returns','LowROAS','Age','NegOrg'];
+      const hData = [];
+      sorted.forEach((r, y) => {
+        R.RISK_ALERTS.forEach((a, x) => {
+          hData.push([x, y, a.test(r) ? (a.severity === 'High' ? 2 : 1) : 0]);
+        });
+      });
+      C.mount('riskHeat', {
+        tooltip: { formatter: p => `<strong>${sorted[p.value[1]].sku}</strong> · ${R.RISK_ALERTS[p.value[0]].label}<br/>Status: ${p.value[2] === 2 ? 'High Risk' : p.value[2] === 1 ? 'Medium Risk' : 'Healthy'}` },
+        grid: { left: 56, right: 10, top: 8, bottom: 44 },
+        xAxis: { type: 'category', data: shortLabels, axisLabel: { fontSize: 10, rotate: 35 } },
+        yAxis: { type: 'category', data: sorted.map(r => r.sku), axisLabel: { fontSize: 10 } },
+        visualMap: { show: false, min: 0, max: 2, inRange: { color: ['#f1f5f9', '#f59e0b', '#ef4444'] } },
+        series: [{ type: 'heatmap', data: hData, itemStyle: { borderColor: '#fff', borderWidth: 2 } }]
+      }, p => window.location.href = U.skuUrl(sorted[p.value[1]].sku));
+
+      // Risk Matrix
+      C.mount('riskMatrix', {
+        tooltip: { formatter: p => `<strong>${p.data.sku}</strong><br/>Probability: ${(p.data.value[0] * 100).toFixed(0)}% (${p.data.n}/10 alerts)<br/>Impact: ${p.data.value[1].toFixed(1)}% revenue share` },
+        grid: { left: 10, right: 16, top: 20, bottom: 28, containLabel: true },
+        xAxis: { type: 'value', min: 0, max: 1, name: 'Alert Ratio (Probability)', nameLocation: 'middle', nameGap: 20, axisLabel: { fontSize: 10, formatter: v => (v * 100) + '%' } },
+        yAxis: { type: 'value', name: 'Contrib % (Impact)', axisLabel: { fontSize: 10, formatter: '{value}%' } },
+        series: [{
+          type: 'scatter', symbolSize: 16,
+          markLine: { silent: true, lineStyle: { type: 'dashed', color: '#94a3b8' }, data: [{ xAxis: 0.3 }, { yAxis: 5 }] },
+          data: R_cur.map(r => {
+            const n = R.getSkuAlerts(r).length;
+            return {
+              value: [+(n / 10).toFixed(2), +r.contrib.toFixed(2)], sku: r.sku, n,
+              itemStyle: { color: n >= 4 ? C.PALETTE.red : n >= 2 ? C.PALETTE.amber : C.PALETTE.emerald }
+            };
+          })
+        }]
+      }, p => { if (p.data && p.data.sku) window.location.href = U.skuUrl(p.data.sku); });
+
+      // Risk Trend
+      const redArr = [], orangeArr = [], greenArr = [];
+      monthsUpTo.forEach(m => {
+        const mr = rows.filter(r => r.month === m);
+        redArr.push(mr.filter(r => R.getSkuAlerts(r).length >= 2).length);
+        orangeArr.push(mr.filter(r => R.getSkuAlerts(r).length === 1).length);
+        greenArr.push(mr.filter(r => R.getSkuAlerts(r).length === 0).length);
+      });
+      C.mount('riskTrend', {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, textStyle: { fontSize: 11 } },
+        grid: { left: 10, right: 12, top: 30, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', minInterval: 1 },
+        series: [
+          { name: 'Green (0 Alerts)', type: 'line', stack: 'rk', areaStyle: { opacity: 0.65 }, data: greenArr, itemStyle: { color: C.PALETTE.emerald } },
+          { name: 'Orange (1 Alert)', type: 'line', stack: 'rk', areaStyle: { opacity: 0.65 }, data: orangeArr, itemStyle: { color: C.PALETTE.amber } },
+          { name: 'Red (≥2 Alerts)', type: 'line', stack: 'rk', areaStyle: { opacity: 0.65 }, data: redArr, itemStyle: { color: C.PALETTE.red } }
+        ]
+      });
+
+      U.renderTable('regTbl', register, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong><div style="font-size:11px;color:#64748b;">${r.name}</div>` },
+        { key: 'issue', label: 'Issue' },
+        { key: 'severity', label: 'Severity', render: r => U.statusBadge(r.severity) },
+        { key: 'owner', label: 'Owner' },
+        { key: 'rec', label: 'Recommendation' }
+      ], { csvName: `datahive_risk_register_${f.month}.csv`, onRowClick: r => window.location.href = U.skuUrl(r.sku) });
+    }
+
+    window.__DH_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

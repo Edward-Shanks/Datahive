@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Executive Issues (Cat 1–3)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'competitor-analyzer', sub: 'issues',
+      title: 'Competitor Analyzer — Issues (Cat 1–3)',
+      subtitle: 'Margin compression, storage cost thresholds & FBA/Marketing fee anomalies'
+    });
+    const rows = DH_DEPT_DATA.getEcommerceRows('us').map(r => ({
+      ...r,
+      cm1_pct: r.total_sales ? +(r.cm1 / r.total_sales * 100).toFixed(1) : 0,
+      cm3_pct: r.total_sales ? +(r.cm3 / r.total_sales * 100).toFixed(1) : 0,
+      fba_pct: r.total_sales ? +(r.fbaFees / r.total_sales * 100).toFixed(1) : 0,
+      stor_pct: r.total_sales ? +(r.storage / r.total_sales * 100).toFixed(1) : 0
+    }));
+
+    let cat = 'cat1';
+    const CATS = {
+      cat1: { title: 'Category 1 — Gross Margin < 80% (PnL)', desc: 'Critical SKUs whose CM1 margin falls below the 80% target threshold.', filter: r => r.cm1_pct < 80 },
+      cat2: { title: 'Category 2 — FBA Storage > 3% or AWD > 5%', desc: 'SKUs incurring elevated storage fees relative to net sales.', filter: r => r.stor_pct > 3 },
+      cat3: { title: 'Category 3 — FBA > 25% or Marketing > 20%', desc: 'SKUs facing excessive fulfillment or advertising cost burden.', filter: r => r.fba_pct > 25 || r.tacos > 20 }
+    };
+
+    function render() {
+      const c = CATS[cat];
+      root.innerHTML = `
+        <div class="grid-12">
+          ${Object.entries(CATS).map(([k, v]) => `
+            <div class="col-4">
+              <div class="card" style="cursor:pointer;border-color:${cat === k ? 'var(--dh-primary)' : 'var(--dh-border)'};" onclick="cat='${k}';render();">
+                <h3 style="margin:0 0 6px;font-size:14px;">${v.title}</h3>
+                <p style="margin:0 0 12px;font-size:12px;color:#64748b;">${v.desc}</p>
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span class="badge ${rows.filter(v.filter).length ? 'badge-red' : 'badge-green'}">${rows.filter(v.filter).length} SKUs flagged</span>
+                  <span style="font-size:12px;font-weight:600;color:#4f46e5;">${cat === k ? 'Viewing ●' : 'Open →'}</span>
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">${c.title}</h2><p class="card-takeaway">${c.desc}</p></div></div>
+          <div id="issTbl"></div>
+        </div>
+      `;
+
+      DH_UI.renderTable('issTbl', rows.filter(c.filter), [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'total_sales', label: 'Net Sales', num: true, render: r => DH_METRICS.fmt.cur(r.total_sales) },
+        { key: 'units', label: 'Units', num: true },
+        { key: 'price', label: 'Price', num: true, render: r => '$' + r.price.toFixed(2) },
+        { key: 'cm1_pct', label: 'CM1 %', num: true, render: r => r.cm1_pct + '%' },
+        { key: 'cm3_pct', label: 'CM3 %', num: true, render: r => r.cm3_pct + '%' },
+        { key: 'fba_pct', label: 'FBA %', num: true, render: r => r.fba_pct + '%' },
+        { key: 'tacos', label: 'Mktg %', num: true, render: r => r.tacos + '%' },
+        { key: 'stor_pct', label: 'Storage %', num: true, render: r => r.stor_pct + '%' },
+        { key: 'dos', label: 'DOC (d)', num: true }
+      ], { csvName: `exec_issues_${cat}.csv` });
+    }
+    window.render = render;
+    render();
+  </script>
+</body>
+</html>

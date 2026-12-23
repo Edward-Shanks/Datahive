@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Inventory Ageing</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root=".." data-page="inventory-ageing">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    const bodyEl = DH_UI.initShell(
+      'inventory-ageing',
+      'Inventory Ageing',
+      '7-bucket ageing profile, storage cost allocation, age-risk mix & liquidation candidates'
+    );
+    const M = DH_METRICS, C = DH_CHARTS, U = DH_UI;
+
+    function render() {
+      C.disposeAll();
+      const ds = M.getDataset();
+      const f = U.getFilters();
+      const rows = U.filterRows(ds.rows, f);
+      const R_cur = rows.filter(r => r.month === f.month);
+      U.updateSummary(R_cur.length, f.month);
+      if (!R_cur.length) { U.renderEmptyState(bodyEl); return; }
+
+      const idx = ds.months.indexOf(f.month);
+      const monthsUpTo = ds.months.slice(0, idx + 1);
+      const cur = M.aggregate(rows, f.month);
+      const high = R_cur.filter(r => r.age_risk === 'High Risk').length;
+      const med = R_cur.filter(r => r.age_risk === 'Medium Risk').length;
+      const ok = R_cur.filter(r => r.age_risk === 'Healthy').length;
+
+      const kpis = [
+        { label: 'Fresh Units (≤90d)', value: M.fmt.num(cur.fresh) },
+        { label: 'Aged Units (>180d)', value: M.fmt.num(cur.aged), deltaHtml: `<span class="kpi-delta delta-flat">${M.fmt.pct(cur.sellable ? cur.aged / cur.sellable * 100 : 0, 1)} of sellable</span>` },
+        { label: 'High Risk SKUs', value: high, href: U.flagUrl('high_age') },
+        { label: 'Medium Risk SKUs', value: med, href: U.flagUrl('medium_age') },
+        { label: 'Healthy Age SKUs', value: ok }
+      ];
+
+      // Storage cost allocation by bucket unit share
+      const allocCost = M.AGE.map(k => R_cur.reduce((t, r) => t + (r.sellable ? r.storage_cost * (r[k] / r.sellable) : 0), 0));
+
+      // Liquidation candidates (>270 days)
+      const liq = R_cur.filter(r => r.aged_270_plus > 0).map(r => {
+        const share = r.sellable ? r.aged_270_plus / r.sellable * 100 : 0;
+        const markdown = share > 15 ? 40 : share > 5 ? 25 : 15;
+        return { ...r, share270: share, markdown, score: r.storage_cost * r.weighted_age };
+      }).sort((a, b) => b.score - a.score);
+
+      bodyEl.innerHTML = `
+        <div class="callout">
+          <span><strong>Context:</strong> Ageing is a split of the sellable units shown on Inventory Health (${M.fmt.num(cur.sellable)} sellable units in ${M.fmt.shortMonth(f.month)}).</span>
+          <a href="${U.pageUrl('pages/inventory-health.html')}">← Back to Inventory Health</a>
+        </div>
+
+        <div class="grid-12">${kpis.map(k => `<div class="col-3">${U.kpiCard(k)}</div>`).join('')}</div>
+
+        <div class="grid-12">
+          <div class="col-8">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Stacked Age Profile by Month</h2><p class="card-takeaway">7 age buckets from 0–30 days up to 365+ days</p></div></div><div id="ageStack" class="chart-box tall"></div></div>
+          </div>
+          <div class="col-4">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Age Risk Donut</h2><p class="card-takeaway">High (&gt;30%), Medium (&gt;10%), Healthy</p></div></div><div id="ageRiskDonut" class="chart-box tall"></div></div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Inventory Sunburst (Age Bucket → SKU)</h2><p class="card-takeaway">Click any SKU segment to drill into SKU Deep Dive</p></div></div><div id="sunburstChart" class="chart-box tall"></div></div>
+          </div>
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Weighted Age vs Revenue</h2><p class="card-takeaway">Bubble size = sellable units; bucket midpoints 15–400d</p></div></div><div id="ageBubble" class="chart-box tall"></div></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header"><div><h2 class="card-title">Estimated Storage Cost by Age Bucket <span class="info-tip" title="Illustrative allocation: each SKU's storage_cost distributed proportionally by bucket unit share">i</span></h2><p class="card-takeaway">Proportional allocation based on bucket unit share</p></div></div>
+          <div id="storByAge" class="chart-box short"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Liquidation Candidates (&gt;270 Days Old)</h2><p class="card-takeaway">Ranked by Storage Cost × Weighted Age with suggested markdown %</p></div></div>
+          <div id="liqTable"></div>
+        </div>
+      `;
+
+      const ageColors = ['#0ea5e9','#38bdf8','#7dd3fc','#fbbf24','#f97316','#ef4444','#991b1b'];
+      C.mount('ageStack', {
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        legend: { top: 0, type: 'scroll', textStyle: { fontSize: 10.5 } },
+        grid: { left: 10, right: 12, top: 34, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 10.5 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10 } },
+        series: M.AGE.map((k, i) => ({
+          name: M.AGE_LABELS[i], type: 'bar', stack: 'age', itemStyle: { color: ageColors[i] },
+          data: monthsUpTo.map(m => M.sum(rows.filter(r => r.month === m), k))
+        }))
+      });
+
+      C.mount('ageRiskDonut', {
+        tooltip: { trigger: 'item', formatter: '{b}: {c} SKUs ({d}%)' },
+        legend: { bottom: 0, textStyle: { fontSize: 11 } },
+        series: [{
+          type: 'pie', radius: ['48%', '72%'], center: ['50%', '45%'], label: { show: false },
+          data: [
+            { name: 'High Risk', value: high, itemStyle: { color: C.PALETTE.red }, flag: 'high_age' },
+            { name: 'Medium Risk', value: med, itemStyle: { color: C.PALETTE.amber }, flag: 'medium_age' },
+            { name: 'Healthy', value: ok, itemStyle: { color: C.PALETTE.emerald } }
+          ].filter(d => d.value > 0)
+        }]
+      }, p => { if (p.data && p.data.flag) window.location.href = U.flagUrl(p.data.flag); });
+
+      const sunData = M.AGE.map((k, i) => ({
+        name: M.AGE_LABELS[i],
+        itemStyle: { color: ageColors[i] },
+        children: R_cur.filter(r => r[k] > 0).map(r => ({ name: r.sku, value: r[k], sku: r.sku }))
+      })).filter(b => b.children.length > 0);
+      C.mount('sunburstChart', {
+        tooltip: { formatter: p => `${p.name}: ${M.fmt.num(p.value)} units` },
+        series: [{ type: 'sunburst', radius: ['14%', '92%'], sort: null, data: [{ name: 'Inventory', children: sunData }], label: { rotate: 'radial', fontSize: 9.5 } }]
+      }, p => { if (p.data && p.data.sku) window.location.href = U.skuUrl(p.data.sku); });
+
+      C.mount('ageBubble', {
+        tooltip: { formatter: p => `<strong>${p.data.sku}</strong><br/>Weighted Age: ${p.data.value[0].toFixed(0)}d<br/>Revenue: ${M.fmt.cur(p.data.value[1])}<br/>Sellable: ${M.fmt.num(p.data.value[2])}` },
+        grid: { left: 10, right: 16, top: 20, bottom: 26, containLabel: true },
+        xAxis: { type: 'value', name: 'Weighted Age (days)', nameLocation: 'middle', nameGap: 20, axisLabel: { fontSize: 10 } },
+        yAxis: { type: 'value', name: 'Revenue ($)', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        series: [{
+          type: 'scatter',
+          symbolSize: d => Math.max(12, Math.min(48, Math.sqrt(d[2]) * 0.7)),
+          data: R_cur.map(r => ({
+            value: [+r.weighted_age.toFixed(1), +r.total_sales.toFixed(0), r.sellable],
+            sku: r.sku,
+            itemStyle: { color: r.age_risk === 'High Risk' ? C.PALETTE.red : r.age_risk === 'Medium Risk' ? C.PALETTE.amber : C.PALETTE.emerald, opacity: 0.8 }
+          }))
+        }]
+      }, p => { if (p.data && p.data.sku) window.location.href = U.skuUrl(p.data.sku); });
+
+      C.mount('storByAge', {
+        tooltip: { trigger: 'axis', valueFormatter: v => M.fmt.cur(v) },
+        grid: { left: 10, right: 14, top: 18, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: M.AGE_LABELS, axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + v } },
+        series: [{ type: 'bar', barMaxWidth: 44, data: allocCost.map((v, i) => ({ value: +v.toFixed(0), itemStyle: { color: ageColors[i], borderRadius: [4, 4, 0, 0] } })) }]
+      });
+
+      U.renderTable('liqTable', liq, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'aged_270_plus', label: 'Units >270d', num: true, render: r => M.fmt.num(r.aged_270_plus) },
+        { key: 'share270', label: '% of Sellable', num: true, render: r => M.fmt.pct(r.share270, 1) },
+        { key: 'weighted_age', label: 'Weighted Age', num: true, render: r => `${r.weighted_age.toFixed(0)}d` },
+        { key: 'storage_cost', label: 'Est. Storage', num: true, render: r => M.fmt.cur(r.storage_cost) },
+        { key: 'markdown', label: 'Suggested Markdown', render: r => `<span class="badge ${r.markdown >= 40 ? 'badge-red' : r.markdown >= 25 ? 'badge-amber' : 'badge-indigo'}">${r.markdown}% OFF</span>` },
+        { key: 'age_risk', label: 'Age Risk', render: r => U.statusBadge(r.age_risk) }
+      ], { csvName: `datahive_liquidation_${f.month}.csv`, onRowClick: r => window.location.href = U.skuUrl(r.sku) });
+    }
+
+    window.__DH_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

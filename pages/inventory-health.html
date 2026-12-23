@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Inventory Health</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root=".." data-page="inventory-health">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    const bodyEl = DH_UI.initShell(
+      'inventory-health',
+      'Inventory Health',
+      'Stock levels, utilisation, days-of-stock distribution, sell-through & reorder point tracker'
+    );
+    const M = DH_METRICS, C = DH_CHARTS, U = DH_UI, R = DH_RULES;
+
+    function render() {
+      C.disposeAll();
+      const ds = M.getDataset();
+      const f = U.getFilters();
+      const rows = U.filterRows(ds.rows, f);
+      const R_cur = rows.filter(r => r.month === f.month);
+      U.updateSummary(R_cur.length, f.month);
+      if (!R_cur.length) { U.renderEmptyState(bodyEl); return; }
+
+      const cur = M.aggregate(rows, f.month);
+      const utilPct = cur.sellable ? cur.units / cur.sellable * 100 : 0;
+
+      const kpis = [
+        { label: 'Inventory (Warehouse)', value: M.fmt.num(cur.warehouse) },
+        { label: 'Sellable Units', value: M.fmt.num(cur.sellable), tip: 'fulfillable + fc_transfer' },
+        { label: 'Inbound Receiving', value: M.fmt.num(cur.inbound) },
+        { label: 'Reserved Units', value: M.fmt.num(cur.reserved) },
+        { label: 'FC Transfer', value: M.fmt.num(cur.fc_transfer) },
+        { label: 'Inventory Value', value: M.fmt.cur(cur.inventory_value), tip: 'sellable × illustrative unit cost' },
+        { label: 'Days of Stock (DOS)', value: M.fmt.num(cur.dos, 1) + 'd', tip: 'Presentation layer: sellable ÷ daily run rate' },
+        { label: 'Sell-Through %', value: M.fmt.pct(cur.sell_through, 2), tip: 'Presentation layer: units ÷ (units + sellable)' }
+      ];
+
+      const invCounts = {
+        Healthy: R_cur.filter(r => r.inv_status === 'Healthy').length,
+        Overstock: R_cur.filter(r => r.inv_status === 'Overstock').length,
+        Understock: R_cur.filter(r => r.inv_status === 'Understock').length,
+        Review: R_cur.filter(r => r.inv_status === 'Review').length
+      };
+
+      const reorderRows = R_cur.map(r => ({
+        ...r,
+        daysToBreach: r.dos != null ? r.dos - 30 : null
+      })).filter(r => r.daysToBreach != null && r.daysToBreach <= 30)
+        .sort((a, b) => a.daysToBreach - b.daysToBreach);
+
+      bodyEl.innerHTML = `
+        <div class="callout">
+          <span><strong>Note:</strong> Warehouse stock overlaps with Inbound / Reserved / FC Transfer buckets. Ageing analysis splits sellable units only.</span>
+          <a href="${U.pageUrl('pages/inventory-ageing.html')}">View Inventory Ageing →</a>
+        </div>
+
+        <div class="grid-12">${kpis.map(k => `<div class="col-3">${U.kpiCard(k)}</div>`).join('')}</div>
+
+        <div class="grid-12">
+          <div class="col-4">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Inventory Utilisation</h2><p class="card-takeaway">Monthly units sold ÷ sellable stock</p></div></div><div id="utilGauge" class="chart-box gauge"></div></div>
+          </div>
+          <div class="col-4">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Sell-Through Rate</h2><p class="card-takeaway">Illustrative benchmark: ${R.BENCHMARKS.sellThrough}%</p></div></div><div id="stGauge" class="chart-box gauge"></div></div>
+          </div>
+          <div class="col-4">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Inventory Status Donut</h2><p class="card-takeaway">Click slice to drill into matching SKUs</p></div></div><div id="statusDonut" class="chart-box gauge"></div></div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">DOS Distribution Histogram</h2><p class="card-takeaway">Spread of SKU Days of Stock across coverage bands</p></div></div><div id="dosHist" class="chart-box"></div></div>
+          </div>
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Inventory Breakdown by SKU</h2><p class="card-takeaway">Inbound / Reserved / FC Transfer / Warehouse (warehouse overlaps others)</p></div></div><div id="stackInv" class="chart-box"></div></div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Top Overstock SKUs (Highest DOS)</h2><p class="card-takeaway">Candidates for reduced replenishment</p></div></div><div id="overBar" class="chart-box short"></div></div>
+          </div>
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Top Understock SKUs (Lowest DOS)</h2><p class="card-takeaway">Immediate reorder attention</p></div></div><div id="underBar" class="chart-box short"></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Reorder Point Tracker (30-Day Threshold)</h2><p class="card-takeaway">SKUs already below 30d cover or projected to breach within 14 / 30 days</p></div></div>
+          <div id="reorderTbl"></div>
+        </div>
+      `;
+
+      C.mount('utilGauge', C.gaugeOption(utilPct, 'Utilisation %', { unit: '%', color: C.PALETTE.primary }));
+      C.mount('stGauge', C.gaugeOption(cur.sell_through, `Sell-Through (Target ${R.BENCHMARKS.sellThrough}%)`, { max: 100, unit: '%', color: cur.sell_through >= R.BENCHMARKS.sellThrough ? C.PALETTE.emerald : C.PALETTE.amber }));
+
+      C.mount('statusDonut', {
+        tooltip: { trigger: 'item', formatter: '{b}: {c} SKUs ({d}%)' },
+        legend: { bottom: 0, textStyle: { fontSize: 11 } },
+        series: [{
+          type: 'pie', radius: ['48%', '72%'], center: ['50%', '42%'], label: { show: false },
+          data: [
+            { name: 'Healthy', value: invCounts.Healthy, itemStyle: { color: C.PALETTE.emerald }, flag: 'healthy_inv' },
+            { name: 'Overstock', value: invCounts.Overstock, itemStyle: { color: C.PALETTE.red }, flag: 'overstock' },
+            { name: 'Understock', value: invCounts.Understock, itemStyle: { color: C.PALETTE.amber }, flag: 'understock' },
+            { name: 'Review', value: invCounts.Review, itemStyle: { color: C.PALETTE.slate }, flag: 'review_inv' }
+          ].filter(d => d.value > 0)
+        }]
+      }, p => { if (p.data && p.data.flag) window.location.href = U.flagUrl(p.data.flag); });
+
+      const bins = [
+        { label: '0–30d', test: d => d < 30, color: C.PALETTE.amber },
+        { label: '30–60d', test: d => d >= 30 && d < 60, color: C.PALETTE.emerald },
+        { label: '60–90d', test: d => d >= 60 && d < 90, color: C.PALETTE.emerald },
+        { label: '90–120d', test: d => d >= 90 && d < 120, color: C.PALETTE.sky },
+        { label: '120–180d', test: d => d >= 120 && d < 180, color: C.PALETTE.red },
+        { label: '180+d', test: d => d >= 180, color: '#991b1b' }
+      ];
+      C.mount('dosHist', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 10, right: 12, top: 20, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: bins.map(b => b.label), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', minInterval: 1 },
+        series: [{ type: 'bar', barMaxWidth: 40, data: bins.map(b => ({ value: R_cur.filter(r => r.dos != null && b.test(r.dos)).length, itemStyle: { color: b.color, borderRadius: [4, 4, 0, 0] } })) }]
+      });
+
+      const byRev = R_cur.slice().sort((a, b) => b.total_sales - a.total_sales);
+      C.mount('stackInv', {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, textStyle: { fontSize: 10.5 } },
+        grid: { left: 8, right: 10, top: 32, bottom: 24, containLabel: true },
+        xAxis: { type: 'category', data: byRev.map(r => r.sku), axisLabel: { fontSize: 9.5, rotate: 40 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10 } },
+        series: [
+          { name: 'Inbound', type: 'bar', data: byRev.map(r => r.inbound), itemStyle: { color: C.PALETTE.sky } },
+          { name: 'Reserved', type: 'bar', data: byRev.map(r => r.reserved), itemStyle: { color: C.PALETTE.amber } },
+          { name: 'FC Transfer', type: 'bar', data: byRev.map(r => r.fc_transfer), itemStyle: { color: C.PALETTE.teal } },
+          { name: 'Warehouse', type: 'bar', data: byRev.map(r => r.warehouse), itemStyle: { color: C.PALETTE.primary } }
+        ]
+      });
+
+      const topOver = R_cur.slice().sort((a, b) => (b.dos || 0) - (a.dos || 0)).slice(0, 6);
+      C.mount('overBar', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 8, right: 20, top: 10, bottom: 16, containLabel: true },
+        xAxis: { type: 'value', axisLabel: { formatter: '{value}d', fontSize: 10 } },
+        yAxis: { type: 'category', data: topOver.map(r => r.sku).reverse(), axisLabel: { fontSize: 11 } },
+        series: [{ type: 'bar', data: topOver.map(r => +(r.dos || 0).toFixed(1)).reverse(), itemStyle: { color: C.PALETTE.red, borderRadius: [0, 4, 4, 0] } }]
+      }, p => window.location.href = U.skuUrl(topOver.slice().reverse()[p.dataIndex].sku));
+
+      const topUnder = R_cur.slice().sort((a, b) => (a.dos || 999) - (b.dos || 999)).slice(0, 6);
+      C.mount('underBar', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 8, right: 20, top: 10, bottom: 16, containLabel: true },
+        xAxis: { type: 'value', axisLabel: { formatter: '{value}d', fontSize: 10 } },
+        yAxis: { type: 'category', data: topUnder.map(r => r.sku).reverse(), axisLabel: { fontSize: 11 } },
+        series: [{ type: 'bar', data: topUnder.map(r => +(r.dos || 0).toFixed(1)).reverse(), itemStyle: { color: C.PALETTE.amber, borderRadius: [0, 4, 4, 0] } }]
+      }, p => window.location.href = U.skuUrl(topUnder.slice().reverse()[p.dataIndex].sku));
+
+      U.renderTable('reorderTbl', reorderRows, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'sellable', label: 'Sellable', num: true, render: r => M.fmt.num(r.sellable) },
+        { key: 'inbound', label: 'Inbound', num: true, render: r => M.fmt.num(r.inbound) },
+        { key: 'dos', label: 'DOS', num: true, render: r => `${r.dos.toFixed(1)}d` },
+        { key: 'daysToBreach', label: 'Days to 30d Breach', num: true, render: r => r.daysToBreach <= 0 ? `<span class="badge badge-red">Breached (${r.daysToBreach.toFixed(0)}d)</span>` : (r.daysToBreach <= 14 ? `<span class="badge badge-amber">${r.daysToBreach.toFixed(0)}d (≤14d)</span>` : `<span class="badge badge-slate">${r.daysToBreach.toFixed(0)}d (≤30d)</span>`) },
+        { key: 'inv_status', label: 'Status', render: r => U.statusBadge(r.inv_status) }
+      ], { csvName: `datahive_reorder_tracker_${f.month}.csv`, onRowClick: r => window.location.href = U.skuUrl(r.sku) });
+    }
+
+    window.__DH_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

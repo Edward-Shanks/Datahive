@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Tax Invoices</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'finance', sub: 'taxinvoices',
+      title: 'Finance — Tax Invoices',
+      subtitle: 'Tax invoice counts, tax amount, credit note totals & transaction log'
+    });
+    const rows = DH_DEPT_DATA.getEcommerceRows('us').slice(0, 10);
+    root.innerHTML = `
+      <div class="wip-banner"><strong>We are working on it:</strong> Tax Invoices view currently uses illustrative preview data.</div>
+      <div class="grid-12">
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Tax Invoices', value: '1,248' })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Total Tax Amount', value: '$32,480' })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Total Credit Notes', value: '42' })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Total Credit Amount', value: '$3,910' })}</div>
+      </div>
+      <div class="card"><div id="tiTbl"></div></div>
+    `;
+    DH_UI.renderTable('tiTbl', rows, [
+      { key: 'month', label: 'Date', render: () => '2026-11-28' },
+      { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong>` },
+      { key: 'name', label: 'Product' },
+      { key: 'category', label: 'Category' },
+      { key: 'platform', label: 'Platform' },
+      { key: 'country', label: 'Country' },
+      { key: 'units', label: 'Units', num: true },
+      { key: 'total_sales', label: 'Revenue', num: true, render: r => DH_METRICS.fmt.cur(r.total_sales) }
+    ], { csvName: 'tax_invoices.csv' });
+  </script>
+</body>
+</html>

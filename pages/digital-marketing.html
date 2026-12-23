@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Digital Marketing</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+<body data-root="..">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script src="../js/portal.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'digital-marketing',
+      title: 'Digital Marketing',
+      subtitle: 'DTC sales, order velocity, customer counts & returning customer retention'
+    });
+    const kpis = [
+      { label: 'Net Sales', value: '$84,210', deltaHtml: '<span class="kpi-delta delta-up">▲ +11.4% MoM</span>' },
+      { label: 'Average Order Value', value: '$46.80' },
+      { label: 'Average Order Unit', value: '2.3' },
+      { label: 'Unique Order Count', value: '1,799' },
+      { label: 'Total Customers', value: '1,540' },
+      { label: 'Returning Customers', value: '462', deltaHtml: '<span class="kpi-delta delta-flat">30.0% repeat</span>' },
+      { label: 'Non-Returning', value: '1,078', deltaHtml: '<span class="kpi-delta delta-flat">70.0% new</span>' }
+    ];
+    root.innerHTML = `
+      <div class="wip-banner"><strong>Note:</strong> Per Datahive documentation, Digital Marketing KPIs currently show placeholder data awaiting backend API connection.</div>
+      <div class="grid-12">${kpis.map(k => `<div class="col-3">${DH_UI.kpiCard(k)}</div>`).join('')}</div>
+    `;
+  </script>
+</body>
+</html>

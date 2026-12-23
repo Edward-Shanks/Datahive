@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Revenue Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root=".." data-page="revenue">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    const bodyEl = DH_UI.initShell(
+      'revenue',
+      'Revenue Dashboard',
+      'Revenue trends, MoM waterfall, SKU concentration (Pareto) & 3-month forecast band'
+    );
+    const M = DH_METRICS, C = DH_CHARTS, U = DH_UI;
+
+    function render() {
+      C.disposeAll();
+      const ds = M.getDataset();
+      const f = U.getFilters();
+      const rows = U.filterRows(ds.rows, f);
+      const R_cur = rows.filter(r => r.month === f.month);
+      U.updateSummary(R_cur.length, f.month);
+      if (!R_cur.length) { U.renderEmptyState(bodyEl); return; }
+
+      const idx = ds.months.indexOf(f.month);
+      const monthsUpTo = ds.months.slice(0, idx + 1);
+      const prevM = idx > 0 ? ds.months[idx - 1] : null;
+      const cur = M.aggregate(rows, f.month);
+      const prev = prevM ? M.aggregate(rows, prevM) : null;
+      const pctChg = (a, b) => (a != null && b != null && b !== 0) ? (a / b - 1) * 100 : null;
+      const target = M.getBenchmarkTarget(rows, f.month, ds.months);
+      const fc = M.forecastRevenue(rows, monthsUpTo);
+
+      const kpis = [
+        { label: 'Total Revenue', value: M.fmt.cur(cur.total_sales), deltaHtml: M.fmt.deltaHtml(prev ? pctChg(cur.total_sales, prev.total_sales) : null) },
+        { label: 'Gross Sales', value: M.fmt.cur(cur.gross_sales), deltaHtml: M.fmt.deltaHtml(prev ? pctChg(cur.gross_sales, prev.gross_sales) : null) },
+        { label: 'Organic Sales', value: M.fmt.cur(cur.organic_sales), deltaHtml: `<span class="kpi-delta delta-flat">${M.fmt.pct(cur.organic_pct, 1)} of revenue</span>`, href: U.pageUrl('pages/organic.html') },
+        { label: 'Ad Sales', value: M.fmt.cur(cur.ad_sales), deltaHtml: `<span class="kpi-delta delta-flat">${M.fmt.pct(cur.ad_dep, 1)} of revenue</span>`, href: U.pageUrl('pages/advertising.html') },
+        { label: 'Avg Rev / SKU', value: M.fmt.cur(cur.total_sales / R_cur.length), deltaHtml: `<span class="kpi-delta delta-flat">${R_cur.length} active SKUs</span>` },
+        { label: 'Avg Units / SKU', value: M.fmt.num(cur.units / R_cur.length, 0), deltaHtml: `<span class="kpi-delta delta-flat">${M.fmt.num(cur.units)} total units</span>` }
+      ];
+
+      bodyEl.innerHTML = `
+        <div class="grid-12">
+          ${kpis.map(k => `<div class="col-4">${U.kpiCard(k)}</div>`).join('')}
+        </div>
+
+        <div class="grid-12">
+          <div class="col-8">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Revenue Trend & 3-Month Forecast Band <span class="info-tip" title="Least-squares trend on trailing 6 months with ±1.96×RSD band (simple trend estimate)">i</span></h2>
+                  <p class="card-takeaway">Actual revenue with simple trailing 6-month trend forecast & illustrative target (${target.basis})</p>
+                </div>
+              </div>
+              <div id="revForecastChart" class="chart-box tall"></div>
+            </div>
+          </div>
+          <div class="col-4">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Units Sold Trend</h2>
+                  <p class="card-takeaway">Monthly unit volume up to ${M.fmt.shortMonth(f.month)}</p>
+                </div>
+              </div>
+              <div id="unitsLineChart" class="chart-box tall"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-7">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">MoM Revenue Waterfall by SKU</h2>
+                  <p class="card-takeaway">${prevM ? M.fmt.shortMonth(prevM) : 'Start'} → top increases & decreases → ${M.fmt.shortMonth(f.month)}</p>
+                </div>
+              </div>
+              <div id="waterfallChart" class="chart-box tall"></div>
+            </div>
+          </div>
+          <div class="col-5">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Pareto Concentration (80/20 Curve)</h2>
+                  <p class="card-takeaway">Cumulative share of revenue across ranked SKUs</p>
+                </div>
+              </div>
+              <div id="paretoChart" class="chart-box tall"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-12">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Revenue Contribution Treemap</h2>
+                  <p class="card-takeaway">Click any SKU block to inspect its deep dive</p>
+                </div>
+              </div>
+              <div id="treemapChart" class="chart-box"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card">
+              <div class="card-header"><div><h2 class="card-title">Top Revenue SKUs (Horizontal)</h2><p class="card-takeaway">Up to top 20 performers</p></div></div>
+              <div id="topBarChart" class="chart-box tall"></div>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="card">
+              <div class="card-header"><div><h2 class="card-title">Bottom Revenue SKUs (Horizontal)</h2><p class="card-takeaway">Lowest 10 revenue contributors</p></div></div>
+              <div id="botBarChart" class="chart-box tall"></div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Revenue + Forecast Band
+      const allLabels = [...monthsUpTo, ...fc.map(x => x.month)].map(M.fmt.shortMonth);
+      const actualData = [...monthsUpTo.map(m => +M.aggregate(rows, m).total_sales.toFixed(0)), ...fc.map(() => null)];
+      const fcMid = [...monthsUpTo.slice(0, -1).map(() => null), +cur.total_sales.toFixed(0), ...fc.map(x => +x.mid.toFixed(0))];
+      const fcLo = [...monthsUpTo.slice(0, -1).map(() => null), +cur.total_sales.toFixed(0), ...fc.map(x => +x.lo.toFixed(0))];
+      const fcSpan = [...monthsUpTo.slice(0, -1).map(() => null), 0, ...fc.map(x => +(x.hi - x.lo).toFixed(0))];
+      C.mount('revForecastChart', {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, textStyle: { fontSize: 11 } },
+        grid: { left: 10, right: 16, top: 34, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: allLabels, axisLabel: { fontSize: 10.5 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        series: [
+          { name: 'Actual Revenue', type: 'line', data: actualData, smooth: true, lineStyle: { width: 3 }, itemStyle: { color: C.PALETTE.primary },
+            markLine: f.benchmarks ? { silent: true, lineStyle: { type: 'dashed', color: C.PALETTE.amber }, label: { formatter: `Target $${(target.value / 1000).toFixed(0)}k`, fontSize: 10 }, data: [{ yAxis: +target.value.toFixed(0) }] } : undefined },
+          { name: 'Band Base', type: 'line', stack: 'band', data: fcLo, symbol: 'none', lineStyle: { opacity: 0 }, tooltip: { show: false } },
+          { name: '95% Trend Band', type: 'line', stack: 'band', data: fcSpan, symbol: 'none', lineStyle: { opacity: 0 }, areaStyle: { color: 'rgba(79,70,229,0.14)' } },
+          { name: 'Trend Forecast', type: 'line', data: fcMid, smooth: false, lineStyle: { type: 'dashed', width: 2, color: C.PALETTE.sky }, itemStyle: { color: C.PALETTE.sky } }
+        ]
+      });
+
+      // Units Trend
+      C.mount('unitsLineChart', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 10, right: 14, top: 20, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 10.5 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10 } },
+        series: [{ name: 'Units', type: 'line', smooth: true, areaStyle: { opacity: 0.12 }, data: monthsUpTo.map(m => M.aggregate(rows, m).units), itemStyle: { color: C.PALETTE.teal }, lineStyle: { width: 2.5 } }]
+      });
+
+      // Waterfall
+      const prevRows = prevM ? rows.filter(r => r.month === prevM) : [];
+      const prevMap = Object.fromEntries(prevRows.map(r => [r.sku, r.total_sales]));
+      const deltas = R_cur.map(r => ({ sku: r.sku, d: r.total_sales - (prevMap[r.sku] || 0) }))
+        .sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+      const topD = deltas.slice(0, 7);
+      const otherD = deltas.slice(7).reduce((t, x) => t + x.d, 0);
+      const wfLabels = [prevM ? M.fmt.shortMonth(prevM) : 'Prev', ...topD.map(x => x.sku), ...(deltas.length > 7 ? ['Other'] : []), M.fmt.shortMonth(f.month)];
+      const baseVals = [0], posVals = [prev ? +prev.total_sales.toFixed(0) : 0], negVals = ['-'];
+      let running = prev ? prev.total_sales : 0;
+      const steps = [...topD, ...(deltas.length > 7 ? [{ sku: 'Other', d: otherD }] : [])];
+      steps.forEach(s => {
+        if (s.d >= 0) { baseVals.push(+running.toFixed(0)); posVals.push(+s.d.toFixed(0)); negVals.push('-'); }
+        else { baseVals.push(+(running + s.d).toFixed(0)); posVals.push('-'); negVals.push(+Math.abs(s.d).toFixed(0)); }
+        running += s.d;
+      });
+      baseVals.push(0); posVals.push(+cur.total_sales.toFixed(0)); negVals.push('-');
+
+      C.mount('waterfallChart', {
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        grid: { left: 10, right: 12, top: 20, bottom: 26, containLabel: true },
+        xAxis: { type: 'category', data: wfLabels, axisLabel: { fontSize: 10.5 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        series: [
+          { type: 'bar', stack: 'wf', itemStyle: { color: 'transparent' }, data: baseVals, silent: true },
+          { name: 'Increase / Total', type: 'bar', stack: 'wf', data: posVals, itemStyle: { color: p => (p.dataIndex === 0 || p.dataIndex === wfLabels.length - 1) ? C.PALETTE.primary : C.PALETTE.emerald, borderRadius: 3 } },
+          { name: 'Decrease', type: 'bar', stack: 'wf', data: negVals, itemStyle: { color: C.PALETTE.red, borderRadius: 3 } }
+        ]
+      });
+
+      // Pareto
+      const sorted = R_cur.slice().sort((a, b) => b.total_sales - a.total_sales);
+      let cum = 0;
+      const totRev = cur.total_sales || 1;
+      const cumPct = sorted.map(r => { cum += r.total_sales; return +(cum / totRev * 100).toFixed(1); });
+      C.mount('paretoChart', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 10, right: 10, top: 26, bottom: 26, containLabel: true },
+        xAxis: { type: 'category', data: sorted.map(r => r.sku), axisLabel: { fontSize: 9.5, rotate: 40 } },
+        yAxis: [
+          { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+          { type: 'value', max: 100, axisLabel: { fontSize: 10, formatter: '{value}%' }, splitLine: { show: false } }
+        ],
+        series: [
+          { name: 'Revenue', type: 'bar', data: sorted.map(r => +r.total_sales.toFixed(0)), itemStyle: { color: C.PALETTE.primary, borderRadius: [3, 3, 0, 0] } },
+          { name: 'Cumulative %', type: 'line', yAxisIndex: 1, data: cumPct, smooth: true, itemStyle: { color: C.PALETTE.amber },
+            markLine: { silent: true, lineStyle: { type: 'dashed', color: C.PALETTE.red }, label: { formatter: '80%', fontSize: 10 }, data: [{ yAxis: 80 }] } }
+        ]
+      }, p => { if (sorted[p.dataIndex]) window.location.href = U.skuUrl(sorted[p.dataIndex].sku); });
+
+      // Treemap
+      C.mount('treemapChart', {
+        tooltip: { formatter: p => `<strong>${p.data.name}</strong><br/>Revenue: ${M.fmt.cur(p.value)}<br/>Share: ${M.fmt.pct(p.data.contrib, 1)}` },
+        series: [{
+          type: 'treemap', roam: false, nodeClick: false, breadcrumb: { show: false },
+          label: { show: true, formatter: '{b}\n${c}', fontSize: 11 },
+          data: sorted.map(r => ({ name: `${r.sku} · ${r.name}`, value: +r.total_sales.toFixed(0), sku: r.sku, contrib: r.contrib }))
+        }]
+      }, p => { if (p.data && p.data.sku) window.location.href = U.skuUrl(p.data.sku); });
+
+      // Top & Bottom horizontal bars
+      const top20 = sorted.slice(0, 20).reverse();
+      C.mount('topBarChart', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 8, right: 20, top: 8, bottom: 16, containLabel: true },
+        xAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        yAxis: { type: 'category', data: top20.map(r => r.sku), axisLabel: { fontSize: 11 } },
+        series: [{ type: 'bar', data: top20.map(r => +r.total_sales.toFixed(0)), itemStyle: { color: C.PALETTE.emerald, borderRadius: [0, 4, 4, 0] } }]
+      }, p => window.location.href = U.skuUrl(top20[p.dataIndex].sku));
+
+      const bot10 = sorted.slice(-10);
+      C.mount('botBarChart', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 8, right: 20, top: 8, bottom: 16, containLabel: true },
+        xAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        yAxis: { type: 'category', data: bot10.map(r => r.sku), axisLabel: { fontSize: 11 } },
+        series: [{ type: 'bar', data: bot10.map(r => +r.total_sales.toFixed(0)), itemStyle: { color: C.PALETTE.amber, borderRadius: [0, 4, 4, 0] } }]
+      }, p => window.location.href = U.skuUrl(bot10[p.dataIndex].sku));
+    }
+
+    window.__DH_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — GST vs Book Reconciliation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'finance', sub: 'gstbook',
+      title: 'Finance — GST vs Book Reconciliation',
+      subtitle: 'Side-by-side Bill Ledger (Billed Documents) and Book Ledger (Booked Documents) with matching flags'
+    });
+    const rows = DH_DEPT_DATA.GST_BOOKS;
+    const sum = k => rows.reduce((t, r) => t + r[k], 0);
+
+    root.innerHTML = `
+      <div class="grid-12">
+        <div class="col-4">${DH_UI.kpiCard({ label: 'GST Invoice Value', value: '₹' + DH_METRICS.fmt.num(sum('gstInvVal')) })}</div>
+        <div class="col-4">${DH_UI.kpiCard({ label: 'GST Taxable Value', value: '₹' + DH_METRICS.fmt.num(sum('taxable')) })}</div>
+        <div class="col-4">${DH_UI.kpiCard({ label: 'Total Booked Value', value: '₹' + DH_METRICS.fmt.num(sum('bookInvVal')) })}</div>
+        <div class="col-6">${DH_UI.kpiCard({ label: 'Books Item Total', value: '₹' + DH_METRICS.fmt.num(sum('bookItemTotal')) })}</div>
+        <div class="col-6">${DH_UI.kpiCard({ label: 'Invoice Value Difference', value: '₹' + DH_METRICS.fmt.num(sum('diff')) })}</div>
+      </div>
+      <div class="grid-12">
+        <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">Bill Ledger (Billed Documents)</h2></div><div id="billTbl"></div></div></div>
+        <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">Book Ledger (Booked Documents)</h2></div><div id="bookTbl"></div></div></div>
+      </div>
+    `;
+    DH_UI.renderTable('billTbl', rows, [
+      { key: 'docNo', label: 'Doc No', render: r => `<strong>${r.docNo}</strong>` },
+      { key: 'gstin', label: 'GSTIN' },
+      { key: 'taxable', label: 'Taxable', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.taxable) },
+      { key: 'igst', label: 'IGST', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.igst) },
+      { key: 'gstInvVal', label: 'Invoice Val', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.gstInvVal) }
+    ], { hideToolbar: true });
+
+    DH_UI.renderTable('bookTbl', rows, [
+      { key: 'docNo', label: 'Doc No', render: r => `<strong>${r.docNo}</strong>` },
+      { key: 'bookItemTotal', label: 'Item Total', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.bookItemTotal) },
+      { key: 'bookInvVal', label: 'Book Inv Val', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.bookInvVal) },
+      { key: 'diff', label: 'Diff', num: true, render: r => r.diff === 0 ? '₹0' : `<strong style="color:#dc2626;">₹${DH_METRICS.fmt.num(r.diff)}</strong>` },
+      { key: 'match', label: 'Status', render: r => `<span class="badge ${r.match === 'Matched' ? 'badge-green' : 'badge-red'}">${r.match}</span>` }
+    ], { hideToolbar: true });
+  </script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Organic Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root=".." data-page="organic">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    const bodyEl = DH_UI.initShell(
+      'organic',
+      'Organic Dashboard',
+      'Organic revenue mix, strong organic SKUs, cannibalization risk & momentum scores'
+    );
+    const M = DH_METRICS, C = DH_CHARTS, U = DH_UI;
+
+    function render() {
+      C.disposeAll();
+      const ds = M.getDataset();
+      const f = U.getFilters();
+      const rows = U.filterRows(ds.rows, f);
+      const R_cur = rows.filter(r => r.month === f.month);
+      U.updateSummary(R_cur.length, f.month);
+      if (!R_cur.length) { U.renderEmptyState(bodyEl); return; }
+
+      const idx = ds.months.indexOf(f.month);
+      const monthsUpTo = ds.months.slice(0, idx + 1);
+      const cur = M.aggregate(rows, f.month);
+      const prev = idx > 0 ? M.aggregate(rows, ds.months[idx - 1]) : null;
+      const orgMoM = prev && prev.organic_sales ? (cur.organic_sales / prev.organic_sales - 1) * 100 : null;
+      const top5OrgShare = R_cur.slice().sort((a, b) => b.organic_sales - a.organic_sales).slice(0, 5)
+        .reduce((t, r) => t + r.org_share, 0);
+
+      const kpis = [
+        { label: 'Organic Sales', value: M.fmt.cur(cur.organic_sales), deltaHtml: M.fmt.deltaHtml(orgMoM) },
+        { label: 'Organic % of Total', value: M.fmt.pct(cur.organic_pct, 2) },
+        { label: 'Top 5 Organic Contrib %', value: M.fmt.pct(top5OrgShare, 1) },
+        { label: 'Organic Growth (MoM)', value: M.fmt.pctSign(orgMoM, 2) }
+      ];
+
+      bodyEl.innerHTML = `
+        <div class="grid-12">${kpis.map(k => `<div class="col-3">${U.kpiCard(k)}</div>`).join('')}</div>
+
+        <div class="grid-12">
+          <div class="col-7">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Organic vs Ad Sales Trend</h2><p class="card-takeaway">Stacked monthly contribution</p></div></div><div id="orgArea" class="chart-box"></div></div>
+          </div>
+          <div class="col-5">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Organic % Share Trend</h2><p class="card-takeaway">Non-ad attributed sales percentage</p></div></div><div id="orgPctLine" class="chart-box"></div></div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Organic Contribution Treemap</h2><p class="card-takeaway">Click any SKU block to inspect</p></div></div><div id="orgTreemap" class="chart-box"></div></div>
+          </div>
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Strong Organic SKUs (&lt;40% Ad Dependency)</h2><p class="card-takeaway">Highest organic-led revenue contributors</p></div></div><div id="strongOrgBar" class="chart-box"></div></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header"><div><h2 class="card-title">Organic Momentum Score (0–100) <span class="info-tip" title="0.5 × Organic % + 0.5 × clamp(50 + 2 × Organic MoM %, 0, 100)">i</span></h2><p class="card-takeaway">Combines organic share and organic MoM growth to spot where ad spend can be safely reduced</p></div></div>
+          <div id="momentumBar" class="chart-box short"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Organic Cannibalization Table</h2><p class="card-takeaway">Checks whether rising ad spend coincides with falling organic share</p></div></div>
+          <div id="cannTbl"></div>
+        </div>
+      `;
+
+      C.mount('orgArea', {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, textStyle: { fontSize: 11 } },
+        grid: { left: 10, right: 12, top: 32, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        series: [
+          { name: 'Organic Sales', type: 'line', stack: 's', areaStyle: { opacity: 0.45 }, smooth: true, data: monthsUpTo.map(m => +M.aggregate(rows, m).organic_sales.toFixed(0)), itemStyle: { color: C.PALETTE.emerald } },
+          { name: 'Ad Sales', type: 'line', stack: 's', areaStyle: { opacity: 0.45 }, smooth: true, data: monthsUpTo.map(m => +M.aggregate(rows, m).ad_sales.toFixed(0)), itemStyle: { color: C.PALETTE.primary } }
+        ]
+      });
+
+      C.mount('orgPctLine', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 10, right: 12, top: 20, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: '{value}%' } },
+        series: [{ name: 'Organic %', type: 'line', smooth: true, data: monthsUpTo.map(m => +M.aggregate(rows, m).organic_pct.toFixed(1)), itemStyle: { color: C.PALETTE.teal }, lineStyle: { width: 2.5 } }]
+      });
+
+      const byOrg = R_cur.slice().sort((a, b) => b.organic_sales - a.organic_sales);
+      C.mount('orgTreemap', {
+        tooltip: { formatter: p => `<strong>${p.data.name}</strong><br/>Organic: ${M.fmt.cur(p.value)}` },
+        series: [{ type: 'treemap', roam: false, nodeClick: false, breadcrumb: { show: false }, data: byOrg.map(r => ({ name: r.sku, value: +r.organic_sales.toFixed(0), sku: r.sku })) }]
+      }, p => { if (p.data && p.data.sku) window.location.href = U.skuUrl(p.data.sku); });
+
+      const strong = R_cur.filter(r => r.ad_dep_type === 'Strong Organic SKU').sort((a, b) => b.organic_sales - a.organic_sales);
+      C.mount('strongOrgBar', {
+        tooltip: { trigger: 'axis', valueFormatter: v => M.fmt.cur(v) },
+        grid: { left: 8, right: 16, top: 16, bottom: 20, containLabel: true },
+        xAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        yAxis: { type: 'category', data: strong.map(r => r.sku).reverse(), axisLabel: { fontSize: 11 } },
+        series: [{ type: 'bar', data: strong.map(r => +r.organic_sales.toFixed(0)).reverse(), itemStyle: { color: C.PALETTE.emerald, borderRadius: [0, 4, 4, 0] } }]
+      }, p => window.location.href = U.skuUrl(strong.slice().reverse()[p.dataIndex].sku));
+
+      const momRank = R_cur.slice().sort((a, b) => b.org_momentum - a.org_momentum);
+      C.mount('momentumBar', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 10, right: 12, top: 16, bottom: 24, containLabel: true },
+        xAxis: { type: 'category', data: momRank.map(r => r.sku), axisLabel: { fontSize: 10, rotate: 35 } },
+        yAxis: { type: 'value', max: 100 },
+        series: [{ type: 'bar', barMaxWidth: 32, data: momRank.map(r => ({ value: +r.org_momentum.toFixed(1), itemStyle: { color: r.org_momentum >= 70 ? C.PALETTE.emerald : r.org_momentum >= 50 ? C.PALETTE.sky : C.PALETTE.amber, borderRadius: [4, 4, 0, 0] } })) }]
+      }, p => window.location.href = U.skuUrl(momRank[p.dataIndex].sku));
+
+      U.renderTable('cannTbl', R_cur, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'ad_sales', label: 'Ad Sales', num: true, render: r => M.fmt.cur(r.ad_sales) },
+        { key: 'organic_sales', label: 'Organic Sales', num: true, render: r => M.fmt.cur(r.organic_sales) },
+        { key: 'organic_pct', label: 'Organic %', num: true, render: r => M.fmt.pct(r.organic_pct, 1) },
+        { key: 'org_momentum', label: 'Momentum', num: true, render: r => r.org_momentum.toFixed(1) },
+        { key: 'cannibal', label: 'Risk', render: r => r.cannibal === 'Critical Cannibalization' ? U.statusBadge('High') : (r.cannibal === 'Moderate Cannibalization' ? U.statusBadge('Medium') : U.statusBadge('Low')) }
+      ], { defaultSort: 'org_momentum', csvName: `datahive_organic_${f.month}.csv`, onRowClick: r => window.location.href = U.skuUrl(r.sku) });
+    }
+
+    window.__DH_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Customer Analysis</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'ecommerce', sub: 'customer-analysis', countryTabs: true,
+      title: 'E-Commerce — Customer Analysis',
+      subtitle: 'AOV, new vs repeat customers, hourly order patterns & top cities/SKUs'
+    });
+    function render() {
+      DH_CHARTS.disposeAll();
+      const c = DH_PORTAL.getCountry();
+      const rows = DH_DEPT_DATA.getEcommerceRows(c.code);
+      const totS = rows.reduce((t, r) => t + r.total_sales, 0);
+      const totU = rows.reduce((t, r) => t + r.units, 0);
+
+      root.innerHTML = `
+        <div class="wip-banner"><strong>We are working on it:</strong> Customer Profile segmentation is currently displaying illustrative preview data.</div>
+        <div class="grid-12">
+          <div class="col-4">${DH_UI.kpiCard({ label: 'Average Order Value', value: DH_PORTAL.fmtCur(totS / Math.max(1, totU * 0.65), c, 2) })}</div>
+          <div class="col-4">${DH_UI.kpiCard({ label: 'New Customers (Month)', value: DH_METRICS.fmt.num(Math.round(totU * 0.44)) })}</div>
+          <div class="col-4">${DH_UI.kpiCard({ label: 'Repeat Rate', value: '31.4%' })}</div>
+        </div>
+        <div class="grid-12">
+          <div class="col-7"><div class="card"><div class="card-header"><h2 class="card-title">Orders by Hour of Day</h2></div><div id="hrBar" class="chart-box short"></div></div></div>
+          <div class="col-5"><div class="card"><div class="card-header"><h2 class="card-title">Top Cities by Revenue</h2></div><div id="cityBar" class="chart-box short"></div></div></div>
+        </div>
+        <div class="card"><div class="card-header"><h2 class="card-title">Top SKUs by Volume</h2></div><div id="topTbl"></div></div>
+      `;
+      DH_CHARTS.mount('hrBar', { tooltip: { trigger: 'axis' }, xAxis: { type: 'category', data: ['00','03','06','09','12','15','18','21'] }, yAxis: { type: 'value' }, series: [{ type: 'line', smooth: true, areaStyle: { opacity: 0.14 }, data: [45, 22, 58, 190, 260, 240, 310, 210], itemStyle: { color: '#4f46e5' } }] });
+      DH_CHARTS.mount('cityBar', { tooltip: { trigger: 'axis' }, grid: { left: 10, right: 14, top: 10, bottom: 20, containLabel: true }, xAxis: { type: 'value' }, yAxis: { type: 'category', data: ['Seattle','Miami','Chicago','LA','NYC'] }, series: [{ type: 'bar', data: [14,19,24,31,42], itemStyle: { color: '#0ea5e9', borderRadius: [0,4,4,0] } }] });
+      DH_UI.renderTable('topTbl', rows.slice().sort((a, b) => b.units - a.units).slice(0, 10), [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'units', label: 'Volume (Units)', num: true },
+        { key: 'total_sales', label: 'Revenue', num: true, render: r => DH_PORTAL.fmtCur(r.total_sales, c) }
+      ], { hideToolbar: true });
+    }
+    window.__DH_PORTAL_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

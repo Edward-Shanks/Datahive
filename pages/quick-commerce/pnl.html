@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Quick Commerce PnL</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'quick-commerce', sub: 'pnl',
+      title: 'Quick Commerce — PnL by SKU',
+      subtitle: 'COGS, logistics & storage costs, CM1/CM2/CM3 margins & month-wise revenue trend'
+    });
+    const rows = DH_DEPT_DATA.getEcommerceRows('in').slice(0, 12).map(r => {
+      const rev = Math.round(r.total_sales * 84), cogs = Math.round(r.cogs * 84), log = Math.round(rev * 0.14), sto = Math.round(rev * 0.04);
+      const cm1 = rev - cogs, cm2 = cm1 - log - sto, cm3 = Math.round(cm2 - rev * 0.08);
+      return { sku: r.sku, name: r.name, rev, cogs, log, sto, cm1, cm2, cm3 };
+    });
+    root.innerHTML = `
+      <div class="card" style="margin-bottom:16px;"><div class="card-header"><h2 class="card-title">Month-wise Quick Commerce Revenue (₹)</h2></div><div id="qcRevLine" class="chart-box short"></div></div>
+      <div class="card"><div class="card-header"><h2 class="card-title">Quick Commerce PnL by SKU</h2></div><div id="qcPnlTbl"></div></div>
+    `;
+    DH_CHARTS.mount('qcRevLine', {
+      tooltip: { trigger: 'axis' }, xAxis: { type: 'category', data: ['Jun','Jul','Aug','Sep','Oct','Nov'] }, yAxis: { type: 'value' },
+      series: [{ type: 'line', smooth: true, areaStyle: { opacity: 0.14 }, data: [2850000,3120000,3340000,3680000,3950000,4410000], itemStyle: { color: '#7c3aed' } }]
+    });
+    DH_UI.renderTable('qcPnlTbl', rows, [
+      { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+      { key: 'rev', label: 'Revenue (₹)', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.rev) },
+      { key: 'cogs', label: 'COGS (₹)', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.cogs) },
+      { key: 'log', label: 'Logistics (₹)', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.log) },
+      { key: 'sto', label: 'Storage (₹)', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.sto) },
+      { key: 'cm1', label: 'CM1', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.cm1) },
+      { key: 'cm2', label: 'CM2', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.cm2) },
+      { key: 'cm3', label: 'CM3', num: true, render: r => '₹' + DH_METRICS.fmt.num(r.cm3) }
+    ], { csvName: 'quickcomm_pnl.csv' });
+  </script>
+</body>
+</html>

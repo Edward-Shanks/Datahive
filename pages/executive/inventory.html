@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Executive Inventory</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'competitor-analyzer', sub: 'inventory',
+      title: 'Competitor Analyzer — Inventory',
+      subtitle: 'Critical Marketplace Alerts, FBA/AWD/Inbound inventory matrix & sailing containers'
+    });
+    const rows = DH_DEPT_DATA.getEcommerceRows('us');
+    const alerts = rows.filter(r => r.dos < 35 || r.dos > 120);
+
+    root.innerHTML = `
+      <div class="anomaly-banner">
+        <span class="anomaly-title">🚨 Critical Marketplace Alerts:</span>
+        <div class="anomaly-chips">
+          ${alerts.slice(0, 6).map(r => `<span class="anomaly-chip">${r.sku}: ${r.dos < 35 ? 'Low DOC (' + r.dos + 'd)' : 'Overstock (' + r.dos + 'd)'}</span>`).join('')}
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header"><h2 class="card-title">Inventory Position (FBA · AWD · Inbound · DOC)</h2></div>
+        <div id="invTbl"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h2 class="card-title">Sailing Containers (Units & ETA)</h2><a class="btn btn-sm" href="../supplychain/container.html">Open Live Map →</a></div>
+        <div id="cntTbl"></div>
+      </div>
+    `;
+
+    DH_UI.renderTable('invTbl', rows, [
+      { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+      { key: 'fulfillable', label: 'FBA', num: true, render: r => DH_METRICS.fmt.num(r.fulfillable) },
+      { key: 'awd', label: 'AWD', num: true, render: r => DH_METRICS.fmt.num(r.awd) },
+      { key: 'inbound', label: 'Inbound', num: true, render: r => DH_METRICS.fmt.num(r.inbound) },
+      { key: 'reserved', label: 'Reserved', num: true, render: r => DH_METRICS.fmt.num(r.reserved) },
+      { key: 'dos', label: 'DOC (d)', num: true },
+      { key: 'inv_status', label: 'Status', render: r => DH_UI.statusBadge(r.inv_status) },
+      { key: 'sku', label: 'Owner', render: () => 'Category Mgr' }
+    ], { defaultSort: 'dos', defaultDir: 'asc', csvName: 'exec_inventory.csv' });
+
+    DH_UI.renderTable('cntTbl', DH_DEPT_DATA.CONTAINERS, [
+      { key: 'id', label: 'Container', render: r => `<strong>${r.id}</strong>` },
+      { key: 'origin', label: 'Origin' },
+      { key: 'dest', label: 'Destination Port' },
+      { key: 'eta', label: 'Arrival ETA' },
+      { key: 'units', label: 'Units', num: true, render: r => DH_METRICS.fmt.num(r.units) },
+      { key: 'status', label: 'Status', render: r => `<span class="badge ${r.status === 'Delayed' ? 'badge-red' : r.status === 'Delivered' ? 'badge-green' : 'badge-indigo'}">${r.status}</span>` }
+    ], { hideToolbar: true });
+  </script>
+</body>
+</html>

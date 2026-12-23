@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Advertising Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root=".." data-page="advertising">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    const bodyEl = DH_UI.initShell(
+      'advertising',
+      'Advertising Dashboard',
+      'Spend, ROAS, ACOS/TACOS trends, spend-revenue quadrants & efficiency frontier'
+    );
+    const M = DH_METRICS, C = DH_CHARTS, U = DH_UI, R = DH_RULES;
+
+    function render() {
+      C.disposeAll();
+      const ds = M.getDataset();
+      const f = U.getFilters();
+      const rows = U.filterRows(ds.rows, f);
+      const R_cur = rows.filter(r => r.month === f.month);
+      U.updateSummary(R_cur.length, f.month);
+      if (!R_cur.length) { U.renderEmptyState(bodyEl); return; }
+
+      const idx = ds.months.indexOf(f.month);
+      const monthsUpTo = ds.months.slice(0, idx + 1);
+      const cur = M.aggregate(rows, f.month);
+
+      const kpis = [
+        { label: 'Ad Spend', value: M.fmt.cur(cur.ad_spend) },
+        { label: 'ROAS', value: M.fmt.x(cur.roas, 2), tip: 'ad_sales ÷ ad_spend · Benchmark 3.0x' },
+        { label: 'ACOS %', value: M.fmt.pct(cur.acos, 2), tip: 'ad_spend ÷ ad_sales × 100' },
+        { label: 'TACOS %', value: M.fmt.pct(cur.tacos, 2), tip: 'ad_spend ÷ total_sales × 100' },
+        { label: 'Ad Dependency %', value: M.fmt.pct(cur.ad_dep, 2) },
+        { label: 'Ad Sales', value: M.fmt.cur(cur.ad_sales) },
+        { label: 'Organic Sales', value: M.fmt.cur(cur.organic_sales), href: U.pageUrl('pages/organic.html') }
+      ];
+
+      bodyEl.innerHTML = `
+        <div class="callout">
+          <span><strong>Formula link:</strong> Advertising depends on Revenue — TACOS = Ad Spend ÷ Total Revenue. Dataset-wide median ad spend is ${M.fmt.cur(ds.median)}.</span>
+          <a href="${U.pageUrl('pages/revenue.html')}">View Revenue →</a>
+        </div>
+
+        <div class="grid-12">${kpis.map(k => `<div class="col-3">${U.kpiCard(k)}</div>`).join('')}</div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Ad Spend Trend</h2><p class="card-takeaway">Monthly advertising investment</p></div></div><div id="spendLine" class="chart-box"></div></div>
+          </div>
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">ROAS Trend</h2><p class="card-takeaway">Illustrative benchmark: ${R.BENCHMARKS.roas.toFixed(1)}x</p></div></div><div id="roasLine" class="chart-box"></div></div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">ACOS & TACOS Trends</h2><p class="card-takeaway">Lower ratios indicate stronger efficiency</p></div></div><div id="acosTacosLine" class="chart-box"></div></div>
+          </div>
+          <div class="col-6">
+            <div class="card"><div class="card-header"><div><h2 class="card-title">Spend vs Revenue Quadrants</h2><p class="card-takeaway">Split at monthly median spend & median revenue</p></div></div><div id="quadChart" class="chart-box"></div></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header"><div><h2 class="card-title">Ad Efficiency Frontier <span class="info-tip" title="Y-axis is MoM revenue change (proxy, not measured incrementality). Red points indicate plateaued spend (spend rose while revenue did not).">i</span></h2><p class="card-takeaway">X: Ad Spend · Y: MoM Revenue Change ($) · Bubble size: ROAS</p></div></div>
+          <div id="frontierChart" class="chart-box"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Overspending & Ad Diagnostics Table</h2><p class="card-takeaway">Note: organic-share tests inside spend_alert rarely fire on healthy growth months</p></div></div>
+          <div id="overTbl"></div>
+        </div>
+      `;
+
+      C.mount('spendLine', {
+        tooltip: { trigger: 'axis', valueFormatter: v => M.fmt.cur(v) },
+        grid: { left: 10, right: 12, top: 20, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        series: [{ name: 'Ad Spend', type: 'line', smooth: true, areaStyle: { opacity: 0.14 }, data: monthsUpTo.map(m => +M.aggregate(rows, m).ad_spend.toFixed(0)), itemStyle: { color: C.PALETTE.amber } }]
+      });
+
+      C.mount('roasLine', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 10, right: 12, top: 20, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: '{value}x' } },
+        series: [{
+          name: 'ROAS', type: 'line', smooth: true, data: monthsUpTo.map(m => +(M.aggregate(rows, m).roas || 0).toFixed(2)),
+          itemStyle: { color: C.PALETTE.emerald }, lineStyle: { width: 2.5 },
+          markLine: f.benchmarks ? { silent: true, lineStyle: { type: 'dashed', color: C.PALETTE.primary }, label: { formatter: 'Target 3.0x', fontSize: 10 }, data: [{ yAxis: R.BENCHMARKS.roas }] } : undefined
+        }]
+      });
+
+      C.mount('acosTacosLine', {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, textStyle: { fontSize: 11 } },
+        grid: { left: 10, right: 12, top: 32, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: '{value}%' } },
+        series: [
+          { name: 'ACOS %', type: 'line', smooth: true, data: monthsUpTo.map(m => +(M.aggregate(rows, m).acos || 0).toFixed(1)), itemStyle: { color: C.PALETTE.red } },
+          { name: 'TACOS %', type: 'line', smooth: true, data: monthsUpTo.map(m => +(M.aggregate(rows, m).tacos || 0).toFixed(1)), itemStyle: { color: C.PALETTE.violet } }
+        ]
+      });
+
+      const medSpend = M.median(R_cur.map(r => r.ad_spend));
+      const medRev = M.median(R_cur.map(r => r.total_sales));
+      C.mount('quadChart', {
+        tooltip: { formatter: p => `<strong>${p.data.sku}</strong><br/>Spend: ${M.fmt.cur(p.data.value[0])}<br/>Revenue: ${M.fmt.cur(p.data.value[1])}<br/>${p.data.q}` },
+        grid: { left: 10, right: 16, top: 24, bottom: 26, containLabel: true },
+        xAxis: { type: 'value', name: 'Ad Spend ($)', nameLocation: 'middle', nameGap: 20, axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        yAxis: { type: 'value', name: 'Revenue ($)', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        series: [{
+          type: 'scatter', symbolSize: 15,
+          markLine: { silent: true, lineStyle: { type: 'dashed', color: '#94a3b8' }, data: [{ xAxis: medSpend }, { yAxis: medRev }] },
+          data: R_cur.map(r => {
+            const hiS = r.ad_spend >= medSpend, hiR = r.total_sales >= medRev;
+            const q = hiS && hiR ? 'High Spend / High Rev' : (!hiS && hiR ? 'Low Spend / High Rev (Star)' : (hiS && !hiR ? 'High Spend / Low Rev (Risk)' : 'Low Spend / Low Rev'));
+            const col = hiS && hiR ? C.PALETTE.primary : (!hiS && hiR ? C.PALETTE.emerald : (hiS && !hiR ? C.PALETTE.red : C.PALETTE.slate));
+            return { value: [+r.ad_spend.toFixed(0), +r.total_sales.toFixed(0)], sku: r.sku, q, itemStyle: { color: col } };
+          })
+        }]
+      }, p => { if (p.data && p.data.sku) window.location.href = U.skuUrl(p.data.sku); });
+
+      C.mount('frontierChart', {
+        tooltip: { formatter: p => `<strong>${p.data.sku}</strong><br/>Spend: ${M.fmt.cur(p.data.value[0])}<br/>MoM Rev Δ: ${M.fmt.cur(p.data.value[1])}<br/>ROAS: ${M.fmt.x(p.data.roas)}<br/>${p.data.plateau ? '<strong>⚠ Plateaued</strong>' : 'Scaling / Stable'}` },
+        grid: { left: 10, right: 16, top: 20, bottom: 26, containLabel: true },
+        xAxis: { type: 'value', name: 'Ad Spend ($)', nameLocation: 'middle', nameGap: 20, axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        yAxis: { type: 'value', name: 'MoM Rev Change ($)', axisLabel: { fontSize: 10 } },
+        series: [{
+          type: 'scatter',
+          symbolSize: d => Math.max(12, Math.min(44, (d[2] || 1) * 7)),
+          markLine: { silent: true, lineStyle: { type: 'dashed', color: '#94a3b8' }, data: [{ yAxis: 0 }] },
+          data: R_cur.map(r => {
+            const dRev = r.prev_sales != null ? r.total_sales - r.prev_sales : 0;
+            const plateau = (r.ad_spend_growth || 0) > 0 && dRev <= 0;
+            return { value: [+r.ad_spend.toFixed(0), +dRev.toFixed(0), +(r.roas || 0).toFixed(2)], sku: r.sku, roas: r.roas, plateau, itemStyle: { color: plateau ? C.PALETTE.red : C.PALETTE.emerald, opacity: 0.8 } };
+          })
+        }]
+      }, p => { if (p.data && p.data.sku) window.location.href = U.skuUrl(p.data.sku); });
+
+      U.renderTable('overTbl', R_cur, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'ad_spend', label: 'Spend', num: true, render: r => M.fmt.cur(r.ad_spend) },
+        { key: 'roas', label: 'ROAS', num: true, render: r => M.fmt.x(r.roas, 2) },
+        { key: 'acos', label: 'ACOS', num: true, render: r => M.fmt.pct(r.acos, 1) },
+        { key: 'tacos', label: 'TACOS', num: true, render: r => M.fmt.pct(r.tacos, 1) },
+        { key: 'overspend', label: 'Overspend Flag', render: r => U.statusBadge(r.overspend) },
+        { key: 'spend_alert', label: 'Spend Alert' },
+        { key: 'cannibal', label: 'Cannibalization' },
+        { key: 'growth_ad_alert', label: 'Growth×Ad' }
+      ], { defaultSort: 'tacos', csvName: `datahive_advertising_${f.month}.csv`, onRowClick: r => window.location.href = U.skuUrl(r.sku) });
+    }
+
+    window.__DH_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

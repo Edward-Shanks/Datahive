@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Quick Commerce Channel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const p = new URLSearchParams(window.location.search);
+    const chId = p.get('ch') || 'blinkit';
+    const chObj = DH_DEPT_DATA.QC_CHANNELS.find(c => c.id === chId) || DH_DEPT_DATA.QC_CHANNELS[0];
+    const root = DH_PORTAL.initPortal({
+      dept: 'quick-commerce', sub: chObj.id,
+      title: `Quick Commerce — ${chObj.name}`,
+      subtitle: 'PO vs Invoice reconciliation, delivery discrepancies & line-item tracking'
+    });
+    const rows = DH_DEPT_DATA.getQcPos(chObj.id);
+    const sum = k => rows.reduce((t, r) => t + r[k], 0);
+
+    root.innerHTML = `
+      <div class="grid-12">
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Total PO Count', value: rows.length })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'PO Qty / Amount', value: `${DH_METRICS.fmt.num(sum('poQty'))} · ₹${(sum('poAmt')/1e5).toFixed(1)}L` })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Invoice Qty / Amount', value: `${DH_METRICS.fmt.num(sum('invQty'))} · ₹${(sum('invAmt')/1e5).toFixed(1)}L` })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Diff Qty / Amount', value: `${DH_METRICS.fmt.num(sum('diffQty'))} · ₹${(sum('diffAmt')/1e5).toFixed(1)}L` })}</div>
+      </div>
+      <div class="card" style="margin-bottom:16px;"><div class="card-header"><h2 class="card-title">${chObj.name} — PO vs Invoiced Amount by SKU</h2></div><div id="qcBar" class="chart-box short"></div></div>
+      <div class="card"><div class="card-header"><h2 class="card-title">PO & Invoice Detail</h2></div><div id="qcTbl"></div></div>
+    `;
+    DH_CHARTS.mount('qcBar', {
+      tooltip: { trigger: 'axis' }, legend: { top: 0 },
+      xAxis: { type: 'category', data: rows.map(r => r.sku) }, yAxis: { type: 'value' },
+      series: [
+        { name: 'PO Amt', type: 'bar', data: rows.map(r => r.poAmt), itemStyle: { color: chObj.color } },
+        { name: 'Invoiced Amt', type: 'bar', data: rows.map(r => r.invAmt), itemStyle: { color: '#10b981' } }
+      ]
+    });
+    DH_UI.renderTable('qcTbl', rows, [
+      { key: 'poNo', label: 'PO No', render: r => `<strong>${r.poNo}</strong>` },
+      { key: 'poDate', label: 'PO Date' },
+      { key: 'sku', label: 'SKU' },
+      { key: 'invNo', label: 'Invoice No', render: r => r.invNo === 'Invoice not generated' ? `<span class="badge badge-amber">Not generated</span>` : r.invNo },
+      { key: 'poQty', label: 'PO Qty', num: true },
+      { key: 'invQty', label: 'Inv Qty', num: true },
+      { key: 'diffQty', label: 'Diff Qty', num: true },
+      { key: 'status', label: 'Status', render: r => `<span class="badge ${r.status === 'Matched' ? 'badge-green' : r.status === 'Short Delivered' ? 'badge-amber' : 'badge-red'}">${r.status}</span>` }
+    ], { csvName: `quickcomm_${chObj.id}.csv` });
+  </script>
+</body>
+</html>

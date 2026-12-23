@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Supply Chain Quick Commerce</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'supplychain', sub: 'quick-comm',
+      title: 'Quick Commerce Overview as of Today',
+      subtitle: 'Warehouse qty, sellable in-hand, active POs, inward, in-transit & shortage/surplus status'
+    });
+    const rows = DH_DEPT_DATA.getQcPos('blinkit').map((r, i) => {
+      const wh = 400 + i * 75, req = 250 + i * 40, inTransit = 80 + i * 15;
+      const diff = wh - req;
+      return { ...r, wh, req, inTransit, status: diff >= 0 ? 'Surplus' : 'Shortage', sla: '3d' };
+    });
+    root.innerHTML = `
+      <div class="grid-12">
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Total SKU Count', value: rows.length })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Warehouse Qty', value: DH_METRICS.fmt.num(rows.reduce((t,r)=>t+r.wh,0)) })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Active PO Qty', value: DH_METRICS.fmt.num(rows.reduce((t,r)=>t+r.poQty,0)) })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'In-Transit Qty', value: DH_METRICS.fmt.num(rows.reduce((t,r)=>t+r.inTransit,0)) })}</div>
+      </div>
+      <div class="card"><div id="qcScTbl"></div></div>
+    `;
+    DH_UI.renderTable('qcScTbl', rows, [
+      { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+      { key: 'location', label: 'Location' },
+      { key: 'wh', label: 'WH Qty', num: true },
+      { key: 'req', label: 'Required', num: true },
+      { key: 'poQty', label: 'Active PO', num: true },
+      { key: 'invQty', label: 'Invoiced', num: true },
+      { key: 'inTransit', label: 'In-Transit', num: true },
+      { key: 'sla', label: 'SLA' },
+      { key: 'status', label: 'Stock Status', render: r => `<span class="badge ${r.status === 'Surplus' ? 'badge-green' : 'badge-red'}">${r.status}</span>` }
+    ], { csvName: 'supply_chain_quickcomm.csv' });
+  </script>
+</body>
+</html>

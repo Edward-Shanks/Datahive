@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Admin Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+<body data-root="..">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script src="../js/portal.js"></script>
+  <script src="../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'admin',
+      title: 'Admin Console — Access Control',
+      subtitle: 'Manage Users, Departments, Resources & removable permission chips (persisted locally)'
+    });
+
+    let tab = 'users';
+    let st = DH_DEPT_DATA.getAdminState();
+
+    function render() {
+      root.innerHTML = `
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+            <div class="tabs" style="margin:0;border:0;padding:0;">
+              <button class="tab-btn ${tab === 'users' ? 'active' : ''}" data-tab="users">Users (${st.users.length})</button>
+              <button class="tab-btn ${tab === 'departments' ? 'active' : ''}" data-tab="departments">Departments (${st.departments.length})</button>
+              <button class="tab-btn ${tab === 'resources' ? 'active' : ''}" data-tab="resources">Resources (${st.resources.length})</button>
+            </div>
+            <button class="btn btn-primary btn-sm" id="addBtn">+ Add ${tab === 'users' ? 'User' : tab === 'departments' ? 'Department' : 'Resource'}</button>
+          </div>
+          <div id="adminTbl"></div>
+        </div>
+
+        <div class="modal-backdrop" id="accessModal">
+          <div class="modal-box">
+            <div class="modal-head"><h3 id="modalTitle">Manage</h3><button class="modal-close" onclick="closeModal()">&times;</button></div>
+            <div id="modalBody"></div>
+          </div>
+        </div>
+      `;
+
+      root.querySelectorAll('.tab-btn[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+      document.getElementById('addBtn').onclick = () => openAddModal();
+
+      if (tab === 'users') {
+        DH_UI.renderTable('adminTbl', st.users, [
+          { key: 'name', label: 'Name', render: r => `<strong>${r.name}</strong>` },
+          { key: 'email', label: 'Email' },
+          { key: 'dept', label: 'Primary Dept' },
+          { key: 'access', label: 'Assigned Access', render: r => r.access.map(a => `<span class="chip">${a}</span>`).join('') || '<span style="color:#94a3b8;">None</span>' },
+          { key: 'id', label: 'Actions', render: r => `<button class="btn btn-sm" onclick="editUserAccess('${r.id}')">Manage Access</button>` }
+        ], { hideToolbar: true });
+      } else if (tab === 'departments') {
+        DH_UI.renderTable('adminTbl', st.departments, [
+          { key: 'name', label: 'Department', render: r => `<strong>${r.name}</strong>` },
+          { key: 'desc', label: 'Description' },
+          { key: 'id', label: 'Actions', render: r => `<button class="btn btn-sm" onclick="delItem('departments','${r.id}')">Delete</button>` }
+        ], { hideToolbar: true });
+      } else {
+        DH_UI.renderTable('adminTbl', st.resources, [
+          { key: 'name', label: 'Resource Slug', render: r => `<code>${r.name}</code>` },
+          { key: 'dept', label: 'Department' },
+          { key: 'id', label: 'Actions', render: r => `<button class="btn btn-sm" onclick="delItem('resources','${r.id}')">Delete</button>` }
+        ], { hideToolbar: true });
+      }
+    }
+
+    window.closeModal = () => document.getElementById('accessModal').classList.remove('open');
+
+    window.delItem = (col, id) => {
+      if (!confirm('Delete this item?')) return;
+      st[col] = st[col].filter(x => x.id !== id);
+      DH_DEPT_DATA.saveAdminState(st);
+      render();
+    };
+
+    window.editUserAccess = id => {
+      const u = st.users.find(x => x.id === id);
+      document.getElementById('modalTitle').textContent = `Manage Access — ${u.name}`;
+      const options = st.resources.map(r => `${r.dept} / ${r.name}`);
+      document.getElementById('modalBody').innerHTML = `
+        <div class="form-group"><label>Current Allotted Access (click × to remove)</label>
+          <div id="chipWrap">${u.access.map((a, i) => `<span class="chip">${a} <button onclick="removeAcc('${id}', ${i})">×</button></span>`).join('') || 'None'}</div>
+        </div>
+        <div class="form-group"><label>Assign Additional Resource</label>
+          <div style="display:flex;gap:8px;">
+            <select id="newRes" class="form-control">${options.map(o => `<option>${o}</option>`).join('')}</select>
+            <button class="btn btn-primary" onclick="addAcc('${id}')">Assign</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('accessModal').classList.add('open');
+    };
+
+    window.removeAcc = (id, idx) => {
+      const u = st.users.find(x => x.id === id);
+      u.access.splice(idx, 1);
+      DH_DEPT_DATA.saveAdminState(st);
+      editUserAccess(id);
+      render();
+    };
+
+    window.addAcc = id => {
+      const u = st.users.find(x => x.id === id);
+      const val = document.getElementById('newRes').value;
+      if (!u.access.includes(val)) u.access.push(val);
+      DH_DEPT_DATA.saveAdminState(st);
+      editUserAccess(id);
+      render();
+    };
+
+    function openAddModal() {
+      const mTitle = document.getElementById('modalTitle');
+      const mBody = document.getElementById('modalBody');
+      if (tab === 'users') {
+        mTitle.textContent = 'Add User';
+        mBody.innerHTML = `<form id="af"><div class="form-group"><label>Full Name</label><input id="f1" class="form-control" required/></div><div class="form-group"><label>Email</label><input id="f2" type="email" class="form-control" required/></div><div class="form-group"><label>Department</label><select id="f3" class="form-control">${st.departments.map(d => `<option>${d.name}</option>`).join('')}</select></div><button class="btn btn-primary">Save User</button></form>`;
+        document.getElementById('af').onsubmit = e => {
+          e.preventDefault();
+          st.users.push({ id: 'u' + Date.now(), name: f1.value, email: f2.value, dept: f3.value, access: [] });
+          DH_DEPT_DATA.saveAdminState(st); closeModal(); render();
+        };
+      } else if (tab === 'departments') {
+        mTitle.textContent = 'Add Department';
+        mBody.innerHTML = `<form id="af"><div class="form-group"><label>Department Name</label><input id="f1" class="form-control" required/></div><div class="form-group"><label>Description</label><input id="f2" class="form-control"/></div><button class="btn btn-primary">Save Department</button></form>`;
+        document.getElementById('af').onsubmit = e => {
+          e.preventDefault();
+          st.departments.push({ id: 'd' + Date.now(), name: f1.value, desc: f2.value });
+          DH_DEPT_DATA.saveAdminState(st); closeModal(); render();
+        };
+      } else {
+        mTitle.textContent = 'Add Resource';
+        mBody.innerHTML = `<form id="af"><div class="form-group"><label>Resource Slug</label><input id="f1" class="form-control" required/></div><div class="form-group"><label>Department</label><select id="f2" class="form-control">${st.departments.map(d => `<option>${d.name}</option>`).join('')}</select></div><button class="btn btn-primary">Save Resource</button></form>`;
+        document.getElementById('af').onsubmit = e => {
+          e.preventDefault();
+          st.resources.push({ id: 'r' + Date.now(), name: f1.value, dept: f2.value });
+          DH_DEPT_DATA.saveAdminState(st); closeModal(); render();
+        };
+      }
+      document.getElementById('accessModal').classList.add('open');
+    }
+
+    render();
+  </script>
+</body>
+</html>

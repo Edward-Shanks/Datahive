@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Reports Centre</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+<body data-root="..">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script src="../js/portal.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'reports',
+      title: 'Reports Download Centre',
+      subtitle: 'Centralized department exports (simulated downloads in Phase 1 HTML build)'
+    });
+
+    const sections = [
+      { name: 'Supply Chain', items: ['Global Channel Stock Snapshot', 'Quick Commerce Inventory Export', 'Active Container Schedule'] },
+      { name: 'E-Commerce', items: ['Monthly Sales Summary (All Countries)', 'PnL Detailed Metrics by SKU', 'Returns Reason Export', 'Shipping Queue Discrepancy Log'] },
+      { name: 'Quick Commerce', items: ['PO vs Invoice Reconciliation', 'QuickComm PnL by SKU'] },
+      { name: 'Finance', items: ['GST vs Book Reconciliation Pack', 'AR Working Ageing Sheet', 'Tax Invoices Register'] },
+      { name: 'Digital Marketing', items: ['Customer Cohort Export', 'Campaign Attribution Summary'] }
+    ];
+
+    root.innerHTML = `
+      <div class="wip-banner"><strong>We are working on it:</strong> Live API downloads are not yet wired — clicking Download generates a sample CSV placeholder immediately.</div>
+      ${sections.map((s, i) => `
+        <div class="accordion ${i === 0 ? 'open' : ''}">
+          <button class="accordion-head" onclick="this.parentElement.classList.toggle('open')">
+            <span>${s.name} (${s.items.length} reports)</span>
+            <span>▾</span>
+          </button>
+          <div class="accordion-body">
+            ${s.items.map(name => `
+              <div class="report-row">
+                <span>${name}</span>
+                <button class="btn btn-sm" onclick="simDownload('${name.replace(/'/g, '')}')">Download CSV</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `).join('')}
+    `;
+
+    window.simDownload = name => {
+      const ds = DH_METRICS.getDataset();
+      DH_UI.exportCsv(name.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '.csv', ds.rows.slice(0, 20), [
+        { key: 'sku', label: 'SKU' }, { key: 'month', label: 'Month' },
+        { key: 'total_sales', label: 'Revenue' }, { key: 'units', label: 'Units' }
+      ]);
+    };
+  </script>
+</body>
+</html>

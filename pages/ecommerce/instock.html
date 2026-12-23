@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — E-Commerce Instock</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'ecommerce', sub: 'instock', countryTabs: true, instockOnly: true,
+      title: 'E-Commerce — Instock',
+      subtitle: 'Demand & Stock Info, Glance View, Instock Rate & Warehouse Stock Aging (US / UK / DE / CA)'
+    });
+    function render() {
+      const c = DH_PORTAL.getCountry(true);
+      const rows = DH_DEPT_DATA.getEcommerceRows(c.code);
+      const totSales = rows.reduce((t, r) => t + r.total_sales, 0);
+      const totFba = rows.reduce((t, r) => t + r.fulfillable, 0);
+      const totInb = rows.reduce((t, r) => t + r.inbound, 0);
+      const totAwd = rows.reduce((t, r) => t + r.awd, 0);
+      const avgInstock = rows.reduce((t, r) => t + (r.days_in_stock / 30 * 100), 0) / rows.length;
+      const agedVal = rows.reduce((t, r) => t + (r.age_61_90 + r.age_91_180 + r.age_181_270) * r.unit_cost, 0);
+
+      root.innerHTML = `
+        <div class="grid-12">
+          <div class="col-3">${DH_UI.kpiCard({ label: 'MTD Sale Value', value: DH_PORTAL.fmtCur(totSales, c) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Demand Instock %', value: avgInstock.toFixed(1) + '%' })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'FBA Fulfillable + Inb', value: DH_METRICS.fmt.num(totFba + totInb) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'AWD Units', value: DH_METRICS.fmt.num(totAwd) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Warehouse Aging (61–270d)', value: DH_PORTAL.fmtCur(agedVal, c) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Demand Lost (Est.)', value: DH_PORTAL.fmtCur(totSales * 0.042, c) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Expected MTD Sale', value: DH_PORTAL.fmtCur(totSales * 1.06, c) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Shortage SKUs', value: rows.filter(r => r.dos < 30).length })}</div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">Demand & Sales vs Stock — Glance View (${c.flag} ${c.name})</h2></div>
+          <div id="inTbl"></div>
+        </div>
+      `;
+      DH_UI.renderTable('inTbl', rows, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'units', label: 'MTD Qty', num: true, render: r => DH_METRICS.fmt.num(r.units) },
+        { key: 'total_sales', label: 'MTD Sale', num: true, render: r => DH_PORTAL.fmtCur(r.total_sales, c) },
+        { key: 'fulfillable', label: 'FBA Fulfill.', num: true, render: r => DH_METRICS.fmt.num(r.fulfillable) },
+        { key: 'inbound', label: 'Inbound', num: true, render: r => DH_METRICS.fmt.num(r.inbound) },
+        { key: 'awd', label: 'AWD', num: true, render: r => DH_METRICS.fmt.num(r.awd) },
+        { key: 'dos', label: 'DOS (d)', num: true },
+        { key: 'days_in_stock', label: 'Instock %', num: true, render: r => (r.days_in_stock / 30 * 100).toFixed(1) + '%' },
+        { key: 'inv_status', label: 'Stock Status', render: r => DH_UI.statusBadge(r.inv_status) }
+      ], { csvName: `instock_${c.code}.csv` });
+    }
+    window.__DH_PORTAL_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

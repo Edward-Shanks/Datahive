@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Shipping Queue</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'ecommerce', sub: 'shipping-queue', countryTabs: true,
+      title: 'E-Commerce — Shipping Queue',
+      subtitle: 'Shipment volume, expected vs received discrepancy, fill rate, FC comparison & SLA'
+    });
+    function render() {
+      DH_CHARTS.disposeAll();
+      const c = DH_PORTAL.getCountry();
+      root.innerHTML = `
+        <div class="grid-12">
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Total Shipments', value: '142' })}</div>
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Open', value: '24' })}</div>
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Closed', value: '118' })}</div>
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Discrepancy %', value: '2.8%' })}</div>
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Fill Rate %', value: '97.2%' })}</div>
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Avg SLA', value: '6.4d' })}</div>
+        </div>
+        <div class="grid-12">
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">Expected vs Received (Monthly)</h2></div><div id="sqExp" class="chart-box short"></div></div></div>
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">Shipment Status Distribution</h2></div><div id="sqDonut" class="chart-box short"></div></div></div>
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">FC Performance Comparison</h2></div><div id="sqFc" class="chart-box short"></div></div></div>
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">SLA Distribution (Days)</h2></div><div id="sqSla" class="chart-box short"></div></div></div>
+        </div>
+      `;
+      DH_CHARTS.mount('sqExp', { tooltip: { trigger: 'axis' }, legend: { top: 0 }, xAxis: { type: 'category', data: ['Jul','Aug','Sep','Oct','Nov'] }, yAxis: { type: 'value' }, series: [{ name: 'Expected', type: 'bar', data: [4200,4800,5100,4900,5400], itemStyle: { color: '#4f46e5' } }, { name: 'Received', type: 'bar', data: [4090,4680,4970,4780,5240], itemStyle: { color: '#10b981' } }] });
+      DH_CHARTS.mount('sqDonut', { tooltip: { trigger: 'item' }, legend: { bottom: 0 }, series: [{ type: 'pie', radius: ['45%','70%'], data: [{ name: 'Closed', value: 118 }, { name: 'Receiving', value: 14 }, { name: 'In-Transit', value: 10 }] }] });
+      DH_CHARTS.mount('sqFc', { tooltip: { trigger: 'axis' }, xAxis: { type: 'category', data: ['ONT8','IND9','MDW2','FTW1','ABE8'] }, yAxis: { type: 'value', max: 100 }, series: [{ type: 'bar', data: [98,96,94,97,99], itemStyle: { color: '#0ea5e9', borderRadius: [4,4,0,0] } }] });
+      DH_CHARTS.mount('sqSla', { tooltip: { trigger: 'axis' }, xAxis: { type: 'category', data: ['0–3d','4–6d','7–10d','10+d'] }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: [28,62,38,14], itemStyle: { color: '#f59e0b', borderRadius: [4,4,0,0] } }] });
+    }
+    window.__DH_PORTAL_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

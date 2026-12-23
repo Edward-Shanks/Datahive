@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Competitor Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'competitor-analyzer', sub: 'competitor',
+      title: 'Competitor Analyzer — Competitor Intelligence',
+      subtitle: 'Split view: Competitor Price Comparison (11 cols) & Our Product Performance / Attributes (16 cols)'
+    });
+
+    const allRows = DH_DEPT_DATA.COMPETITORS;
+    const skus = ['All', ...new Set(allRows.map(r => r.sku))];
+    let skuFilter = 'All';
+    let typeFilter = 'All';
+
+    function render() {
+      const compRows = allRows.filter(r =>
+        (skuFilter === 'All' || r.sku === skuFilter) &&
+        (typeFilter === 'All' || r.competitive_type === typeFilter)
+      );
+      const ourRows = allRows.filter(r =>
+        r.brand_name === 'Our Product' &&
+        (skuFilter === 'All' || r.sku === skuFilter)
+      );
+      const avgGmCur = ourRows.length ? ourRows.reduce((t, r) => t + r.gm_current_month, 0) / ourRows.length : 0;
+      const avgGmPrev = ourRows.length ? ourRows.reduce((t, r) => t + r.gm_previous_month, 0) / ourRows.length : 0;
+      const avgRating = ourRows.length ? ourRows.reduce((t, r) => t + r.customer_reviews, 0) / ourRows.length : 0;
+      const compYes = compRows.filter(r => r.competitive_type === 'Yes').length;
+
+      root.innerHTML = `
+        <div class="grid-12">
+          <div class="col-3">${DH_UI.kpiCard({ label: 'SKUs Tracked', value: ourRows.length, deltaHtml: `<span class="kpi-delta delta-flat">${compRows.length} comparison rows</span>` })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Our Product Avg GM %', value: avgGmCur.toFixed(2) + '%', deltaHtml: `<span class="kpi-delta delta-up">▲ +${(avgGmCur - avgGmPrev).toFixed(2)} pts vs prior</span>` })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Competitive (Yes)', value: compYes, deltaHtml: `<span class="kpi-delta delta-flat">vs ${compRows.filter(r => r.competitive_type === 'No').length} Non-Competitive</span>` })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Our Avg Rating', value: '⭐ ' + avgRating.toFixed(2), deltaHtml: `<span class="kpi-delta delta-flat">Across Our Product SKUs</span>` })}</div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;padding:12px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+          <label style="font-size:12px;font-weight:600;">SKU:
+            <select id="skuFlt" class="filter-select" style="margin-left:6px;">
+              ${skus.map(s => `<option value="${s}" ${s === skuFilter ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+          </label>
+          <label style="font-size:12px;font-weight:600;">Competitive Type:
+            <select id="typeFlt" class="filter-select" style="margin-left:6px;">
+              ${['All', 'Yes', 'No', '-'].map(t => `<option value="${t}" ${t === typeFilter ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+          </label>
+          <span style="font-size:11.5px;color:#64748b;margin-left:auto;">Prices & variation are illustrative pending formula confirmation.</span>
+        </div>
+
+        <div class="card" style="margin-bottom:18px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">1. Competitor Price Comparison</h2>
+              <p class="card-takeaway">Per-piece normalized pricing, variation & competitiveness across Our Product and competing listings</p>
+            </div>
+          </div>
+          <div id="cmpPriceTbl"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">2. Our Product — Performance, Margin & Attributes</h2>
+              <p class="card-takeaway">BSR, reviews, discounts, gross margin & full product hierarchy (Our Product rows only)</p>
+            </div>
+          </div>
+          <div id="ourProdTbl"></div>
+        </div>
+      `;
+
+      document.getElementById('skuFlt').onchange = e => { skuFilter = e.target.value; render(); };
+      document.getElementById('typeFlt').onchange = e => { typeFilter = e.target.value; render(); };
+
+      // Table 1: Competitor Price Comparison (11 cols)
+      DH_UI.renderTable('cmpPriceTbl', compRows, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong>` },
+        { key: 'brand_name', label: 'Brand Name', render: r => r.brand_name === 'Our Product' ? `<span class="badge badge-indigo">${r.brand_name}</span>` : r.brand_name },
+        { key: 'number_of_pieces', label: 'Number of Pieces', num: true },
+        { key: 'competitor_price_actual', label: 'Comp Price Actual', num: true, render: r => '$' + r.competitor_price_actual.toFixed(2) },
+        { key: 'price_per_piece', label: 'Price / Piece', num: true, render: r => '$' + r.price_per_piece.toFixed(4) },
+        { key: 'eco_pieces', label: 'Our Pieces', num: true },
+        { key: 'price_as_per_our_product_piece', label: 'Price per Our Piece', num: true, render: r => '$' + r.price_as_per_our_product_piece.toFixed(2) },
+        { key: 'competitive_price', label: 'Competitive Price Δ', num: true, render: r => r.brand_name === 'Our Product' ? '—' : ((r.competitive_price > 0 ? '+' : '') + '$' + r.competitive_price.toFixed(2)) },
+        { key: 'price_variation', label: 'Price Variation %', num: true, render: r => r.brand_name === 'Our Product' ? '—' : `<span class="badge ${r.price_variation < -5 ? 'badge-red' : r.price_variation > 5 ? 'badge-green' : 'badge-slate'}">${r.price_variation > 0 ? '+' : ''}${r.price_variation.toFixed(2)}%</span>` },
+        { key: 'competitive_type', label: 'Competitive Type', render: r => r.competitive_type === 'Yes' ? `<span class="badge badge-green">Yes</span>` : (r.competitive_type === 'No' ? `<span class="badge badge-red">No</span>` : '—') },
+        { key: 'competitive_variance', label: 'Competitive Variance', render: r => r.competitive_variance === '-' ? '—' : `<span class="badge badge-slate">${r.competitive_variance}</span>` }
+      ], { csvName: 'competitor_price_comparison.csv' });
+
+      // Table 2: Our Product Only (16 cols)
+      DH_UI.renderTable('ourProdTbl', ourRows, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong>` },
+        { key: 'bsr', label: 'BSR' },
+        { key: 'review_count', label: 'Review Count', num: true, render: r => DH_METRICS.fmt.num(r.review_count) },
+        { key: 'customer_reviews', label: 'Customer Reviews', num: true, render: r => '⭐ ' + r.customer_reviews.toFixed(1) },
+        { key: 'discount', label: 'Discount %', num: true, render: r => r.discount + '%' },
+        { key: 'bought_recently', label: 'Bought Recently', num: true, render: r => DH_METRICS.fmt.num(r.bought_recently) },
+        { key: 'best_sellers_rank', label: 'Best Sellers Rank', num: true, render: r => '#' + DH_METRICS.fmt.num(r.best_sellers_rank) },
+        { key: 'gm_current_month', label: 'GM Current Mo %', num: true, render: r => r.gm_current_month.toFixed(2) + '%' },
+        { key: 'gm_previous_month', label: 'GM Prev Mo %', num: true, render: r => r.gm_previous_month.toFixed(2) + '%' },
+        { key: 'status', label: 'Status', render: r => `<span class="badge ${r.status === 'Active' ? 'badge-green' : r.status === 'Push' ? 'badge-red' : 'badge-amber'}">${r.status}</span>` },
+        { key: 'sku_type', label: 'SKU Type', render: r => DH_UI.statusBadge(r.sku_type) },
+        { key: 'parent_category', label: 'Parent Category' },
+        { key: 'category', label: 'Category' },
+        { key: 'sub_category', label: 'Sub Category' },
+        { key: 'type_feature', label: 'Type / Feature' },
+        { key: 'material', label: 'Material' }
+      ], { csvName: 'our_product_performance.csv' });
+    }
+
+    render();
+  </script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Product Info</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+<body data-root="..">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script src="../js/portal.js"></script>
+  <script src="../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'product-info',
+      title: 'Product Info — Master Catalogue',
+      subtitle: 'Identifiers, packaging specs, physical attributes & 6-country pricing / COGS'
+    });
+    const products = DH_DEPT_DATA.PRODUCTS;
+
+    root.innerHTML = `
+      <div class="wip-banner"><strong>Notice:</strong> QR, Stock and Certificate sections inside individual product cards are currently under development.</div>
+      <div class="card"><div id="prodTbl"></div></div>
+      <div class="modal-backdrop" id="prodModal">
+        <div class="modal-box" style="max-width:740px;">
+          <div class="modal-head"><h3 id="pmTitle">Product Card</h3><button class="modal-close" onclick="document.getElementById('prodModal').classList.remove('open')">&times;</button></div>
+          <div id="pmBody"></div>
+        </div>
+      </div>
+    `;
+
+    DH_UI.renderTable('prodTbl', products, [
+      { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong>` },
+      { key: 'name', label: 'Product Name' },
+      { key: 'category', label: 'Category' },
+      { key: 'casePack', label: 'Case Pack Qty', num: true },
+      { key: 'price', label: 'US Price', num: true, render: r => `$${r.price.toFixed(2)}` },
+      { key: 'sku', label: 'Action', render: r => `<button class="btn btn-primary btn-sm" onclick="viewProd('${r.sku}')">View Card</button>` }
+    ], { csvName: 'datahive_products.csv' });
+
+    window.viewProd = sku => {
+      const p = products.find(x => x.sku === sku);
+      document.getElementById('pmTitle').textContent = `${p.sku} — ${p.name}`;
+      document.getElementById('pmBody').innerHTML = `
+        <div class="grid-12">
+          <div class="col-6">
+            <h4 style="margin:0 0 8px;">Identifiers & Packaging</h4>
+            <div style="font-size:12.5px;line-height:1.8;">
+              <div><strong>GTIN / UPC:</strong> ${p.gtin}</div>
+              <div><strong>Category:</strong> ${p.category}</div>
+              <div><strong>Units / Set:</strong> ${p.unitsPerSet} · <strong>Case Pack:</strong> ${p.casePack}</div>
+            </div>
+          </div>
+          <div class="col-6">
+            <h4 style="margin:0 0 8px;">Physical Attributes & WAC</h4>
+            <div style="font-size:12.5px;line-height:1.8;">
+              <div><strong>Shape / Size:</strong> ${p.shape} · ${p.size}</div>
+              <div><strong>Color / GSM:</strong> ${p.color} · ${p.gsm} GSM</div>
+              <div><strong>Main WAC:</strong> $${p.mainWac} · <strong>Container WAC:</strong> $${p.containerWac}</div>
+            </div>
+          </div>
+        </div>
+        <h4 style="margin:12px 0 8px;">Pricing & COGS by Geography</h4>
+        <div class="table-wrap"><table class="dh-table">
+          <thead><tr><th>Country</th><th class="num">Selling Price</th><th class="num">COGS</th></tr></thead>
+          <tbody>
+            ${DH_PORTAL.COUNTRIES.map(c => `<tr><td>${c.flag} ${c.name}</td><td class="num">${DH_PORTAL.fmtCur(p.price, c, 2)}</td><td class="num">${DH_PORTAL.fmtCur(p.unit_cost, c, 2)}</td></tr>`).join('')}
+          </tbody>
+        </table></div>
+        <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px;">
+          <button class="btn" onclick="window.print()">Download PDF</button>
+          <button class="btn btn-primary" onclick="document.getElementById('prodModal').classList.remove('open')">Close</button>
+        </div>
+      `;
+      document.getElementById('prodModal').classList.add('open');
+    };
+  </script>
+</body>
+</html>

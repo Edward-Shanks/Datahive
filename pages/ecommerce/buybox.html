@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Buy Box Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'ecommerce', sub: 'buybox', countryTabs: true,
+      title: 'E-Commerce — Buy Box Tracker',
+      subtitle: 'Buy Box ownership monitoring, seller attribution, price, ratings & reviews'
+    });
+    function render() {
+      const c = DH_PORTAL.getCountry();
+      const rows = DH_DEPT_DATA.getEcommerceRows(c.code).map((r, i) => ({
+        date: '2026-11-30', time: `09:${String(10 + i * 3).padStart(2, '0')} AM`,
+        sku: r.sku, name: r.name, type: 'FBA',
+        soldBy: i % 5 === 0 ? 'Third-Party Reseller' : 'Our Store',
+        price: r.price, rating: (4.1 + (i % 7) * 0.1).toFixed(1),
+        reviews: 320 + i * 190, region: c.name
+      }));
+      root.innerHTML = `<div class="card"><div class="card-header"><h2 class="card-title">Buy Box Details (${c.flag} ${c.name})</h2></div><div id="bbTbl"></div></div>`;
+      DH_UI.renderTable('bbTbl', rows, [
+        { key: 'date', label: 'Date' },
+        { key: 'time', label: 'Time' },
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong>` },
+        { key: 'name', label: 'Product Name' },
+        { key: 'type', label: 'Type' },
+        { key: 'soldBy', label: 'Sold By', render: r => r.soldBy === 'Our Store' ? `<span class="badge badge-green">Our Store</span>` : `<span class="badge badge-red">${r.soldBy}</span>` },
+        { key: 'price', label: 'Price', num: true, render: r => DH_PORTAL.fmtCur(r.price, c, 2) },
+        { key: 'rating', label: 'Rating', num: true, render: r => `⭐ ${r.rating}` },
+        { key: 'reviews', label: 'Reviews', num: true },
+        { key: 'region', label: 'Region' }
+      ], { csvName: `buybox_${c.code}.csv` });
+    }
+    window.__DH_PORTAL_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

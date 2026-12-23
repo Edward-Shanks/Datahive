@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Executive Summary</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root=".." data-page="executive">
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/rules.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/layout.js"></script>
+  <script>
+    const bodyEl = DH_UI.initShell(
+      'executive',
+      'Executive Summary',
+      'Business Update — revenue, growth, inventory, advertising & risk overview'
+    );
+    const M = DH_METRICS, C = DH_CHARTS, U = DH_UI, R = DH_RULES;
+
+    function render() {
+      C.disposeAll();
+      const ds = M.getDataset();
+      const f = U.getFilters();
+      const rows = U.filterRows(ds.rows, f);
+      const R_cur = rows.filter(r => r.month === f.month);
+      U.updateSummary(R_cur.length, f.month);
+
+      if (!R_cur.length) { U.renderEmptyState(bodyEl); return; }
+
+      const idx = ds.months.indexOf(f.month);
+      const monthsUpTo = ds.months.slice(0, idx + 1);
+      const prevM = idx > 0 ? ds.months[idx - 1] : null;
+      const lyM = idx >= 12 ? ds.months[idx - 12] : null;
+
+      const cur = M.aggregate(rows, f.month);
+      const prev = prevM ? M.aggregate(rows, prevM) : null;
+      const ly = lyM ? M.aggregate(rows, lyM) : null;
+      const h = M.health(rows, f.month, ds.months);
+      const anomalies = M.detectAnomalies(rows, f.month, ds.months);
+
+      const momRev = prev && prev.total_sales ? (cur.total_sales / prev.total_sales - 1) * 100 : null;
+      const yoyRev = ly && ly.total_sales ? (cur.total_sales / ly.total_sales - 1) * 100 : null;
+      const pctChg = (a, b) => (a != null && b != null && b !== 0) ? (a / b - 1) * 100 : null;
+
+      const top5Share = R_cur.slice().sort((a, b) => b.total_sales - a.total_sales).slice(0, 5)
+        .reduce((t, r) => t + r.contrib, 0);
+      const invCounts = {
+        Healthy: R_cur.filter(r => r.inv_status === 'Healthy').length,
+        Overstock: R_cur.filter(r => r.inv_status === 'Overstock').length,
+        Understock: R_cur.filter(r => r.inv_status === 'Understock').length,
+        Review: R_cur.filter(r => r.inv_status === 'Review').length
+      };
+      const ageCounts = {
+        High: R_cur.filter(r => r.age_risk === 'High Risk').length,
+        Medium: R_cur.filter(r => r.age_risk === 'Medium Risk').length,
+        Healthy: R_cur.filter(r => r.age_risk === 'Healthy').length
+      };
+      const prevStorageCost = prev ? prev.storage_cost : null;
+
+      const alertItems = [
+        { label: '🔴 Overstock SKUs (>120d DOS)', count: invCounts.Overstock, flag: 'overstock' },
+        { label: '🟠 Understock SKUs (<30d DOS)', count: invCounts.Understock, flag: 'understock' },
+        { label: '🔴 High Age Risk (>30% aged)', count: ageCounts.High, flag: 'high_age' },
+        { label: '🟠 Declining YoY (<-20%)', count: R_cur.filter(r => r.status_yoy === 'Declining').length, flag: 'declining_yoy' },
+        { label: '🔴 High TACOS (>20%)', count: R_cur.filter(r => r.tacos > 20).length, flag: 'high_tacos' },
+        { label: '🟢 Fast Growing (MoM >20%)', count: R_cur.filter(r => r.status_mom === 'Fast Growing').length, flag: 'fast_growing' },
+        { label: '🟠 Negative MoM Growth', count: R_cur.filter(r => r.mom !== null && r.mom < 0).length, flag: 'neg_mom' },
+        { label: '🟢 Organic Sales Improving', count: R_cur.filter(r => r.prev_organic != null && r.organic_sales > r.prev_organic).length, flag: 'organic_up' },
+        { label: '🔴 Organic Sales Declining', count: R_cur.filter(r => r.prev_organic != null && r.organic_sales < r.prev_organic).length, flag: 'organic_down' },
+        { label: '🔴 Storage Cost Increased', count: R_cur.filter(r => r.prev_storage != null && r.storage_cost > r.prev_storage).length, flag: 'storage_up' },
+        { label: '🟢 Storage Cost Decreased', count: R_cur.filter(r => r.prev_storage != null && r.storage_cost < r.prev_storage).length, flag: 'storage_down' }
+      ];
+
+      const anomalyHtml = anomalies.length ? `
+        <div class="anomaly-banner" role="status">
+          <div><span class="anomaly-title">⚡ Anomaly Detection:</span><span style="font-size:12px;color:#92400e;">vs trailing 3-month average (≥15% move)</span></div>
+          <div class="anomaly-chips">
+            ${anomalies.map(a => `<span class="anomaly-chip">${a.label} ${a.pct > 0 ? '+' : ''}${a.pct.toFixed(1)}%</span>`).join('')}
+          </div>
+        </div>` : '';
+
+      const kpis12 = [
+        { label: 'Total Revenue', value: M.fmt.cur(cur.total_sales), deltaHtml: M.fmt.deltaHtml(momRev), href: U.pageUrl('pages/revenue.html') },
+        { label: 'Units Sold', value: M.fmt.num(cur.units), deltaHtml: M.fmt.deltaHtml(prev ? pctChg(cur.units, prev.units) : null), href: U.pageUrl('pages/revenue.html') },
+        { label: 'Organic Sales', value: M.fmt.cur(cur.organic_sales), deltaHtml: M.fmt.deltaHtml(prev ? pctChg(cur.organic_sales, prev.organic_sales) : null), href: U.pageUrl('pages/organic.html') },
+        { label: 'Ad Sales', value: M.fmt.cur(cur.ad_sales), deltaHtml: M.fmt.deltaHtml(prev ? pctChg(cur.ad_sales, prev.ad_sales) : null), href: U.pageUrl('pages/advertising.html') },
+        { label: 'MoM Growth %', value: M.fmt.pctSign(momRev, 2), deltaHtml: `<span class="kpi-delta delta-flat">${M.fmt.shortMonth(f.month)} vs prior</span>`, href: U.pageUrl('pages/growth.html') },
+        { label: 'YoY Growth %', value: M.fmt.pctSign(yoyRev, 2), deltaHtml: `<span class="kpi-delta delta-flat">${lyM ? 'vs ' + M.fmt.shortMonth(lyM) : 'Requires 12 mo history'}</span>`, href: U.pageUrl('pages/growth.html') },
+        { label: 'ROAS', value: M.fmt.x(cur.roas, 2), deltaHtml: M.fmt.deltaHtml(prev ? pctChg(cur.roas, prev.roas) : null), href: U.pageUrl('pages/advertising.html') },
+        { label: 'TACOS %', value: M.fmt.pct(cur.tacos, 2), deltaHtml: M.fmt.deltaHtml(prev ? pctChg(cur.tacos, prev.tacos) : null, '%', true), href: U.pageUrl('pages/advertising.html') },
+        { label: 'ACOS %', value: M.fmt.pct(cur.acos, 2), deltaHtml: M.fmt.deltaHtml(prev ? pctChg(cur.acos, prev.acos) : null, '%', true), href: U.pageUrl('pages/advertising.html') },
+        { label: 'Sell-Through %', value: M.fmt.pct(cur.sell_through, 2), tip: 'Presentation layer: units ÷ (units + sellable)', deltaHtml: `<span class="kpi-delta delta-flat">Target 35%</span>`, href: U.pageUrl('pages/inventory-health.html') },
+        { label: 'Instock %', value: M.fmt.pct(cur.instock, 2), deltaHtml: `<span class="kpi-delta delta-flat">Target 95%</span>`, href: U.pageUrl('pages/inventory-health.html') },
+        { label: 'Days of Stock', value: M.fmt.num(cur.dos, 1) + 'd', tip: 'Presentation layer: sellable ÷ (monthly units ÷ days in month)', deltaHtml: `<span class="kpi-delta delta-flat">Target 30–120d</span>`, href: U.pageUrl('pages/inventory-health.html') }
+      ];
+
+      const miniKpis = [
+        { label: 'Gross Sales', val: M.fmt.cur(cur.gross_sales), href: U.pageUrl('pages/revenue.html') },
+        { label: 'Return Quantity', val: M.fmt.num(cur.returns), href: U.pageUrl('pages/operations.html') },
+        { label: 'Sellable Inv Value', val: M.fmt.cur(cur.inventory_value), href: U.pageUrl('pages/inventory-health.html') },
+        { label: 'Healthy SKUs', val: invCounts.Healthy, href: U.flagUrl('healthy_inv') },
+        { label: 'Overstock SKUs', val: invCounts.Overstock, href: U.flagUrl('overstock') },
+        { label: 'Understock SKUs', val: invCounts.Understock, href: U.flagUrl('understock') },
+        { label: 'Medium Age Risk', val: ageCounts.Medium, href: U.flagUrl('medium_age') },
+        { label: 'High Age Risk', val: ageCounts.High, href: U.flagUrl('high_age') },
+        { label: 'Review Required', val: invCounts.Review, href: U.flagUrl('review_inv') },
+        { label: 'Total Ad Spend', val: M.fmt.cur(cur.ad_spend), href: U.pageUrl('pages/advertising.html') },
+        { label: 'Ad Dependency %', val: M.fmt.pct(cur.ad_dep, 2), href: U.pageUrl('pages/advertising.html') },
+        { label: 'Organic %', val: M.fmt.pct(cur.organic_pct, 2), href: U.pageUrl('pages/organic.html') },
+        { label: 'Top 5 Contrib %', val: M.fmt.pct(top5Share, 1), href: U.pageUrl('pages/revenue.html') },
+        { label: 'Storage Cost (Prior)', val: prevStorageCost != null ? M.fmt.cur(prevStorageCost) : '—', href: U.pageUrl('pages/inventory-ageing.html') },
+        { label: 'Est. Storage (Next)', val: M.fmt.cur(cur.storage_cost), href: U.pageUrl('pages/inventory-ageing.html') }
+      ];
+
+      const scItems = [
+        { name: 'Revenue', score: h.revenue },
+        { name: 'Inventory', score: h.inventory },
+        { name: 'Advertising', score: h.ads },
+        { name: 'Growth', score: h.growth },
+        { name: 'Returns', score: h.returns },
+        { name: 'Storage', score: h.storage }
+      ];
+
+      bodyEl.innerHTML = `
+        ${anomalyHtml}
+
+        <div class="exec-hero">
+          <div class="grid-12" style="margin-bottom:0;">
+            ${kpis12.map(k => `<div class="col-3">${U.kpiCard(k)}</div>`).join('')}
+          </div>
+          <div class="health-hero-card" title="Weights: Revenue 25% · Growth 20% · Inventory 20% · Ads 15% · Returns 10% · Storage 10%">
+            <div class="health-hero-title">Executive Health Score</div>
+            <div id="healthGauge" class="chart-box gauge"></div>
+            <div class="health-hero-sub">
+              <div style="margin-bottom:4px;font-weight:600;color:#fff;">${M.scoreBand(h.total).dot} ${M.scoreBand(h.total).label}</div>
+              <div>Rev 25% · Grw 20% · Inv 20% · Ads 15% · Ret 10% · Sto 10%</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mobile-full-toggle">
+          <button class="btn btn-primary btn-sm" id="mobileToggleFull">Show Full Report</button>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-5">
+            <div class="card" style="height:100%;">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Executive Scorecard</h2>
+                  <p class="card-takeaway">Weighted composite scores for ${M.fmt.shortMonth(f.month)}</p>
+                </div>
+              </div>
+              <div class="scorecard-grid">
+                ${scItems.map(s => {
+                  const b = M.scoreBand(s.score);
+                  return `<div class="scorecard-item">
+                    <div>
+                      <div class="scorecard-name">${s.name}</div>
+                      <div class="scorecard-score">${s.score.toFixed(1)} / 100</div>
+                    </div>
+                    <span class="badge ${b.cls}">${b.dot} ${b.label}</span>
+                  </div>`;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="col-7">
+            <div class="card" style="height:100%;">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Executive Alert Summary</h2>
+                  <p class="card-takeaway">Click any line to drill into the filtered SKU Deep Dive</p>
+                </div>
+                <a class="btn btn-sm" href="${U.pageUrl('pages/risk.html')}">Risk Dashboard →</a>
+              </div>
+              <div class="alert-list">
+                ${alertItems.map(a => `<a class="alert-row" href="${U.flagUrl(a.flag)}">
+                  <span>${a.label}</span>
+                  <span class="alert-count">${a.count}</span>
+                </a>`).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mobile-defer" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">More KPIs — Snapshot Detail</h2>
+              <p class="card-takeaway">Complete secondary metrics across sales, inventory health, ads & storage</p>
+            </div>
+          </div>
+          <div class="mini-kpi-strip">
+            ${miniKpis.map(k => `<a class="mini-kpi" href="${k.href}">
+              <div class="mini-kpi-label">${k.label}</div>
+              <div class="mini-kpi-val">${k.val}</div>
+            </a>`).join('')}
+          </div>
+        </div>
+
+        <div class="grid-12 mobile-defer">
+          <div class="col-8">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Revenue & Growth Trend</h2>
+                  <p class="card-takeaway">Monthly revenue bars vs MoM % growth line (${M.fmt.shortMonth(monthsUpTo[0])} – ${M.fmt.shortMonth(f.month)})</p>
+                </div>
+                <a class="btn btn-sm" href="${U.pageUrl('pages/revenue.html')}">Revenue →</a>
+              </div>
+              <div id="revTrendChart" class="chart-box"></div>
+            </div>
+          </div>
+          <div class="col-4">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Inventory Status</h2>
+                  <p class="card-takeaway">SKU distribution by Days of Stock</p>
+                </div>
+                <a class="btn btn-sm" href="${U.pageUrl('pages/inventory-health.html')}">Health →</a>
+              </div>
+              <div id="invDonutChart" class="chart-box"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-12 mobile-defer">
+          <div class="col-6">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Inventory Age Buckets</h2>
+                  <p class="card-takeaway">Sellable unit ageing across the portfolio</p>
+                </div>
+                <a class="btn btn-sm" href="${U.pageUrl('pages/inventory-ageing.html')}">Ageing →</a>
+              </div>
+              <div id="ageBarChart" class="chart-box"></div>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Organic vs Ad-Attributed Revenue</h2>
+                  <p class="card-takeaway">Monthly channel mix showing organic strength</p>
+                </div>
+                <a class="btn btn-sm" href="${U.pageUrl('pages/organic.html')}">Organic →</a>
+              </div>
+              <div id="mixAreaChart" class="chart-box"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-12 mobile-defer">
+          <div class="col-6">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Risk Alert Heatmap (Top 8 SKUs)</h2>
+                  <p class="card-takeaway">Darker cells indicate High/Medium active alerts</p>
+                </div>
+                <a class="btn btn-sm" href="${U.pageUrl('pages/risk.html')}">Full Matrix →</a>
+              </div>
+              <div id="riskMiniHeat" class="chart-box"></div>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Top 5 & Bottom 5 SKUs by Revenue</h2>
+                  <p class="card-takeaway">Click any row to open SKU Deep Dive</p>
+                </div>
+              </div>
+              <div id="topBottomTbl"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mobile-defer">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Auto-Generated Recommendations</h2>
+              <p class="card-takeaway">Top priority actions derived from active alert rules, sorted by severity & revenue impact</p>
+            </div>
+            <a class="btn btn-sm" href="${U.pageUrl('pages/sku-deep-dive.html')}">All Actions →</a>
+          </div>
+          <div id="recTable"></div>
+        </div>
+      `;
+
+      const mBtn = document.getElementById('mobileToggleFull');
+      if (window.innerWidth < 768) document.body.classList.add('mobile-condensed');
+      if (mBtn) {
+        mBtn.textContent = document.body.classList.contains('mobile-condensed') ? 'Show Full Report' : 'Show Condensed Summary';
+        mBtn.addEventListener('click', () => {
+          const isCond = document.body.classList.toggle('mobile-condensed');
+          mBtn.textContent = isCond ? 'Show Full Report' : 'Show Condensed Summary';
+          window.dispatchEvent(new Event('resize'));
+        });
+      }
+
+      C.mount('healthGauge', C.gaugeOption(h.total, 'Overall Score', { dark: true, width: 13, fontSize: 30 }));
+
+      const revSeries = monthsUpTo.map(m => +M.aggregate(rows, m).total_sales.toFixed(0));
+      const momSeries = monthsUpTo.map((m, i) => {
+        if (i === 0) return null;
+        const p = M.aggregate(rows, monthsUpTo[i - 1]).total_sales;
+        const c = M.aggregate(rows, m).total_sales;
+        return p ? +((c / p - 1) * 100).toFixed(1) : null;
+      });
+      const target = M.getBenchmarkTarget(rows, f.month, ds.months);
+      C.mount('revTrendChart', {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, textStyle: { fontSize: 11 } },
+        grid: { left: 10, right: 10, top: 34, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: [
+          { type: 'value', name: 'Revenue ($)', nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+          { type: 'value', name: 'MoM %', nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: 10, formatter: '{value}%' }, splitLine: { show: false } }
+        ],
+        series: [
+          {
+            name: 'Revenue', type: 'bar', data: revSeries, barMaxWidth: 28,
+            itemStyle: { color: C.PALETTE.primary, borderRadius: [4, 4, 0, 0] },
+            markLine: f.benchmarks ? {
+              silent: true, lineStyle: { type: 'dashed', color: C.PALETTE.amber, width: 1.5 },
+              label: { formatter: `Target $${(target.value / 1000).toFixed(0)}k`, fontSize: 10 },
+              data: [{ yAxis: +target.value.toFixed(0) }]
+            } : undefined
+          },
+          { name: 'MoM Growth %', type: 'line', yAxisIndex: 1, smooth: true, data: momSeries, itemStyle: { color: C.PALETTE.emerald }, lineStyle: { width: 2.5 } }
+        ]
+      }, p => { if (p.dataIndex != null) U.applyFilterUpdate({ month: monthsUpTo[p.dataIndex] }); });
+
+      C.mount('invDonutChart', {
+        tooltip: { trigger: 'item', formatter: '{b}: {c} SKUs ({d}%)' },
+        legend: { bottom: 0, textStyle: { fontSize: 11 } },
+        series: [{
+          type: 'pie', radius: ['48%', '72%'], center: ['50%', '44%'],
+          label: { show: false },
+          data: [
+            { name: 'Healthy', value: invCounts.Healthy, itemStyle: { color: C.PALETTE.emerald }, flag: 'healthy_inv' },
+            { name: 'Overstock', value: invCounts.Overstock, itemStyle: { color: C.PALETTE.red }, flag: 'overstock' },
+            { name: 'Understock', value: invCounts.Understock, itemStyle: { color: C.PALETTE.amber }, flag: 'understock' },
+            { name: 'Review', value: invCounts.Review, itemStyle: { color: C.PALETTE.slate }, flag: 'review_inv' }
+          ].filter(d => d.value > 0)
+        }]
+      }, p => { if (p.data && p.data.flag) window.location.href = U.flagUrl(p.data.flag); });
+
+      const ageTotals = M.AGE.map(k => M.sum(R_cur, k));
+      C.mount('ageBarChart', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 10, right: 12, top: 20, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: M.AGE_LABELS, axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10 } },
+        series: [{
+          type: 'bar', data: ageTotals, barMaxWidth: 36,
+          itemStyle: {
+            borderRadius: [4, 4, 0, 0],
+            color: p => p.dataIndex >= 4 ? C.PALETTE.red : (p.dataIndex === 3 ? C.PALETTE.amber : C.PALETTE.sky)
+          }
+        }]
+      }, () => { window.location.href = U.pageUrl('pages/inventory-ageing.html'); });
+
+      C.mount('mixAreaChart', {
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, textStyle: { fontSize: 11 } },
+        grid: { left: 10, right: 12, top: 32, bottom: 20, containLabel: true },
+        xAxis: { type: 'category', data: monthsUpTo.map(M.fmt.shortMonth), axisLabel: { fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+        series: [
+          { name: 'Organic Sales', type: 'line', stack: 'rev', areaStyle: { opacity: 0.45 }, smooth: true, data: monthsUpTo.map(m => +M.aggregate(rows, m).organic_sales.toFixed(0)), itemStyle: { color: C.PALETTE.emerald } },
+          { name: 'Ad Sales', type: 'line', stack: 'rev', areaStyle: { opacity: 0.45 }, smooth: true, data: monthsUpTo.map(m => +M.aggregate(rows, m).ad_sales.toFixed(0)), itemStyle: { color: C.PALETTE.primary } }
+        ]
+      });
+
+      const topSkus = R_cur.slice().sort((a, b) => b.total_sales - a.total_sales).slice(0, 8);
+      const alertShort = ['TACOS','MoM<0','YoY<0','LowStk','OvrStk','Stor','Ret>5%','ROAS','Age','OrgDn'];
+      const heatData = [];
+      topSkus.forEach((r, y) => {
+        R.RISK_ALERTS.forEach((al, x) => {
+          const hit = al.test(r);
+          heatData.push([x, y, hit ? (al.severity === 'High' ? 2 : 1) : 0]);
+        });
+      });
+      C.mount('riskMiniHeat', {
+        tooltip: { formatter: p => `${topSkus[p.value[1]].sku} · ${R.RISK_ALERTS[p.value[0]].label}: ${p.value[2] === 2 ? 'High' : p.value[2] === 1 ? 'Medium' : 'OK'}` },
+        grid: { left: 56, right: 8, top: 8, bottom: 42 },
+        xAxis: { type: 'category', data: alertShort, axisLabel: { fontSize: 9.5, rotate: 35 } },
+        yAxis: { type: 'category', data: topSkus.map(r => r.sku), axisLabel: { fontSize: 10.5 } },
+        visualMap: { show: false, min: 0, max: 2, inRange: { color: ['#f1f5f9', '#f59e0b', '#ef4444'] } },
+        series: [{ type: 'heatmap', data: heatData, itemStyle: { borderColor: '#fff', borderWidth: 2 } }]
+      }, p => { window.location.href = U.skuUrl(topSkus[p.value[1]].sku); });
+
+      const sortedRev = R_cur.slice().sort((a, b) => b.total_sales - a.total_sales);
+      const extremes = [
+        ...sortedRev.slice(0, 5).map(r => ({ ...r, grp: 'Top 5' })),
+        ...sortedRev.slice(-5).reverse().map(r => ({ ...r, grp: 'Bottom 5' }))
+      ];
+      U.renderTable('topBottomTbl', extremes, [
+        { key: 'grp', label: 'Tier', render: r => r.grp === 'Top 5' ? '<span class="badge badge-green">Top 5</span>' : '<span class="badge badge-slate">Bot 5</span>' },
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong><div style="font-size:11px;color:#64748b;">${r.name}</div>` },
+        { key: 'total_sales', label: 'Revenue', num: true, render: r => M.fmt.cur(r.total_sales) },
+        { key: 'mom', label: 'MoM', num: true, render: r => M.fmt.pctSign(r.mom) },
+        { key: 'inv_status', label: 'Status', render: r => U.statusBadge(r.inv_status) }
+      ], { hideToolbar: true, onRowClick: r => window.location.href = U.skuUrl(r.sku) });
+
+      const recs = R.buildRecommendations(R_cur);
+      U.renderTable('recTable', recs.slice(0, 12), [
+        { key: 'priority', label: 'Priority', render: r => U.statusBadge(r.priority) },
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'problem', label: 'Issue' },
+        { key: 'owner', label: 'Owner' },
+        { key: 'rec', label: 'Recommended Action' }
+      ], { csvName: `datahive_recommendations_${f.month}.csv`, onRowClick: r => window.location.href = U.skuUrl(r.sku) });
+    }
+
+    window.__DH_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

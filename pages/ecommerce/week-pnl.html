@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Week PnL</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'ecommerce', sub: 'week-pnl', countryTabs: true,
+      title: 'E-Commerce — Week PnL',
+      subtitle: 'Last 4 weeks sales & ad spend, 3D/7D/30D DOS & CM1 / CM2 / CM3 blocks'
+    });
+    function render() {
+      DH_CHARTS.disposeAll();
+      const c = DH_PORTAL.getCountry();
+      const rows = DH_DEPT_DATA.getEcommerceRows(c.code);
+      const totS = rows.reduce((t, r) => t + r.total_sales, 0);
+      const totA = rows.reduce((t, r) => t + r.ad_spend, 0);
+      const cm1 = rows.reduce((t, r) => t + r.cm1, 0);
+      const cm2 = rows.reduce((t, r) => t + r.cm2, 0);
+      const cm3 = rows.reduce((t, r) => t + r.cm3, 0);
+
+      root.innerHTML = `
+        <div class="grid-12">
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Last 30D Sales', value: DH_PORTAL.fmtCur(totS, c) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Ad Spend (30D)', value: DH_PORTAL.fmtCur(totA, c) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'CM1 / CM2 / CM3', value: `${(cm1/totS*100).toFixed(0)}% / ${(cm2/totS*100).toFixed(0)}% / ${(cm3/totS*100).toFixed(0)}%` })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'DOS (3D / 7D / 30D)', value: '62 / 65 / 68d' })}</div>
+        </div>
+        <div class="grid-12">
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">Total Sales — Last 4 Weeks</h2></div><div id="wS" class="chart-box short"></div></div></div>
+          <div class="col-6"><div class="card"><div class="card-header"><h2 class="card-title">Ads Spend — Last 4 Weeks</h2></div><div id="wA" class="chart-box short"></div></div></div>
+        </div>
+        <div class="card"><div class="card-header"><h2 class="card-title">Weekly Profitability by SKU</h2></div><div id="wpTbl"></div></div>
+      `;
+      DH_CHARTS.mount('wS', { tooltip: { trigger: 'axis' }, xAxis: { type: 'category', data: ['W45','W46','W47','W48'] }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: [0.23,0.25,0.24,0.28].map(x => +(totS*x*c.rate).toFixed(0)), itemStyle: { color: '#4f46e5', borderRadius: [4,4,0,0] } }] });
+      DH_CHARTS.mount('wA', { tooltip: { trigger: 'axis' }, xAxis: { type: 'category', data: ['W45','W46','W47','W48'] }, yAxis: { type: 'value' }, series: [{ type: 'line', smooth: true, data: [0.24,0.23,0.26,0.27].map(x => +(totA*x*c.rate).toFixed(0)), itemStyle: { color: '#f59e0b' } }] });
+      DH_UI.renderTable('wpTbl', rows, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong>` },
+        { key: 'total_sales', label: 'Sales', num: true, render: r => DH_PORTAL.fmtCur(r.total_sales, c) },
+        { key: 'cm1', label: 'CM1', num: true, render: r => DH_PORTAL.fmtCur(r.cm1, c) },
+        { key: 'cm2', label: 'CM2', num: true, render: r => DH_PORTAL.fmtCur(r.cm2, c) },
+        { key: 'cm3', label: 'CM3', num: true, render: r => DH_PORTAL.fmtCur(r.cm3, c) },
+        { key: 'dos', label: '30D DOS', num: true }
+      ], { csvName: `week_pnl_${c.code}.csv` });
+    }
+    window.__DH_PORTAL_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

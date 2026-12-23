@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Supply Chain Overview</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'supplychain', sub: 'overview',
+      title: 'Supply Chain Overview as of Today',
+      subtitle: 'Global SKU × channel inventory across Amazon (6 markets), AWD, Shipcube, Easy Ecom, Flipkart, Walmart & 3PLs'
+    });
+    const rows = DH_DEPT_DATA.SUPPLY_CHAIN_ROWS;
+    const sum = k => rows.reduce((t, r) => t + r[k], 0);
+    const cards = [
+      { label: 'Amazon US (Inb / RSVD)', value: DH_METRICS.fmt.num(sum('amz_us')), deltaHtml: `<span class="kpi-delta delta-flat">${DH_METRICS.fmt.num(sum('amz_us_inb'))} inb · ${DH_METRICS.fmt.num(sum('amz_us_rsvd'))} rsvd</span>` },
+      { label: 'Amazon UK / DE / CA', value: `${DH_METRICS.fmt.num(sum('amz_uk'))} / ${DH_METRICS.fmt.num(sum('amz_de'))} / ${DH_METRICS.fmt.num(sum('amz_ca'))}` },
+      { label: 'Amazon IN / AE', value: `${DH_METRICS.fmt.num(sum('amz_in'))} / ${DH_METRICS.fmt.num(sum('amz_ae'))}` },
+      { label: 'AWD / Shipcube (E+W)', value: `${DH_METRICS.fmt.num(sum('awd'))} / ${DH_METRICS.fmt.num(sum('shipcube_e') + sum('shipcube_w'))}` },
+      { label: 'Easy Ecom / Flipkart', value: `${DH_METRICS.fmt.num(sum('easy_ecom'))} / ${DH_METRICS.fmt.num(sum('flipkart'))}` },
+      { label: 'Walmart / Updike / 3G', value: `${DH_METRICS.fmt.num(sum('walmart'))} / ${DH_METRICS.fmt.num(sum('updike'))} / ${DH_METRICS.fmt.num(sum('g3'))}` }
+    ];
+    root.innerHTML = `
+      <div class="grid-12">${cards.map(k => `<div class="col-4">${DH_UI.kpiCard(k)}</div>`).join('')}</div>
+      <div class="card"><div class="card-header"><h2 class="card-title">SKU × Channel Global Stock Table</h2></div><div id="scTbl"></div></div>
+    `;
+    DH_UI.renderTable('scTbl', rows, [
+      { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong><div style="font-size:11px;color:#64748b;">${r.name}</div>` },
+      { key: 'material', label: 'Material' },
+      { key: 'amz_us', label: 'AMZ US', num: true },
+      { key: 'amz_uk', label: 'AMZ UK', num: true },
+      { key: 'amz_de', label: 'AMZ DE', num: true },
+      { key: 'amz_in', label: 'AMZ IN', num: true },
+      { key: 'amz_ae', label: 'AMZ AE', num: true },
+      { key: 'amz_ca', label: 'AMZ CA', num: true },
+      { key: 'awd', label: 'AWD', num: true },
+      { key: 'shipcube_e', label: 'Shipcube E', num: true },
+      { key: 'shipcube_w', label: 'Shipcube W', num: true },
+      { key: 'walmart', label: 'Walmart', num: true },
+      { key: 'flipkart', label: 'Flipkart', num: true }
+    ], { csvName: 'supply_chain_overview.csv' });
+  </script>
+</body>
+</html>

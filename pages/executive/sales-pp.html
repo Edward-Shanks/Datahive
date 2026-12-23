@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Sales P&P (Push / Pull)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'competitor-analyzer', sub: 'sales-pp',
+      title: 'Competitor Analyzer — Sales P&P',
+      subtitle: 'Threshold-filtered view across DOC (FBA, AWD, Inbound, Container), CM3 & TACoS'
+    });
+    const rows = DH_DEPT_DATA.getEcommerceRows('us').map(r => {
+      const fbaAwd = r.fulfillable + r.awd;
+      const withInb = fbaAwd + r.inbound;
+      const docAwd = r.units ? +(fbaAwd / (r.units / 30)).toFixed(1) : 0;
+      const docAll = r.units ? +(withInb / (r.units / 30)).toFixed(1) : 0;
+      const action = docAwd > 120 ? 'Push (Liquidate / Promo)' : (docAwd < 35 ? 'Pull (Hold Ads / Restock)' : 'Balanced');
+      return { ...r, fbaAwd, withInb, docAwd, docAll, action };
+    });
+
+    root.innerHTML = `
+      <div class="card" style="margin-bottom:16px;padding:12px 16px;">
+        <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+          <label style="font-size:12px;font-weight:600;">Filter Mode:
+            <select id="ppMode" class="filter-select" style="margin-left:6px;">
+              <option value="all">All SKUs</option>
+              <option value="push">Push SKUs (DOC &gt; 120d)</option>
+              <option value="pull">Pull SKUs (DOC &lt; 35d)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="card"><div id="ppTbl"></div></div>
+    `;
+
+    function draw(mode) {
+      const list = mode === 'push' ? rows.filter(r => r.docAwd > 120) : mode === 'pull' ? rows.filter(r => r.docAwd < 35) : rows;
+      DH_UI.renderTable('ppTbl', list, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'fulfillable', label: 'FBA', num: true, render: r => DH_METRICS.fmt.num(r.fulfillable) },
+        { key: 'awd', label: 'AWD', num: true, render: r => DH_METRICS.fmt.num(r.awd) },
+        { key: 'fbaAwd', label: 'FBA+AWD', num: true, render: r => DH_METRICS.fmt.num(r.fbaAwd) },
+        { key: 'dos', label: 'DOC 1 (FBA)', num: true },
+        { key: 'docAwd', label: 'DOC (FBA+AWD)', num: true },
+        { key: 'docAll', label: 'DOC (+Inb)', num: true },
+        { key: 'total_sales', label: 'Last 30D Sale', num: true, render: r => DH_METRICS.fmt.cur(r.total_sales) },
+        { key: 'cm3', label: 'CM3', num: true, render: r => DH_METRICS.fmt.cur(r.cm3) },
+        { key: 'tacos', label: 'TACOS', num: true, render: r => r.tacos + '%' },
+        { key: 'action', label: 'P&P Action', render: r => `<span class="badge ${r.action.startsWith('Push') ? 'badge-red' : r.action.startsWith('Pull') ? 'badge-amber' : 'badge-green'}">${r.action}</span>` }
+      ], { csvName: 'exec_sales_pp.csv' });
+    }
+    document.getElementById('ppMode').onchange = e => draw(e.target.value);
+    draw('all');
+  </script>
+</body>
+</html>

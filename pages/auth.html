@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Sign In</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+
+<body class="auth-page">
+  <div class="auth-card">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
+      <img src="../Datahive.png" alt="Datahive logo"
+        style="height:38px;width:auto;border-radius:8px;object-fit:contain;display:block;" />
+      <div>
+        <div style="font-size:18px;font-weight:700;">Datahive</div>
+        <div style="font-size:11.5px;color:#64748b;">Analytics Portal</div>
+      </div>
+    </div>
+
+    <form id="loginForm">
+      <div class="form-group">
+        <label for="email">Work Email</label>
+        <input id="email" type="email" class="form-control" value="shivank@gmail.com" required />
+      </div>
+      <div class="form-group">
+        <label for="pwd">Password</label>
+        <input id="pwd" type="password" class="form-control" value="••••••••" required />
+      </div>
+      <button type="submit" class="btn btn-primary"
+        style="width:100%;justify-content:center;padding:10px;margin-top:6px;">Sign In to Datahive</button>
+    </form>
+
+    <div style="margin-top:16px;text-align:center;font-size:12.5px;color:#64748b;">
+      Demo HTML session (no backend required). <br />
+      <button type="button" id="openReg"
+        style="background:none;border:none;color:#4f46e5;font-weight:600;cursor:pointer;margin-top:6px;">New user?
+        Request access / Register</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="regModal">
+    <div class="modal-box" style="max-width:420px;">
+      <div class="modal-head">
+        <h3>Create Datahive Account</h3><button class="modal-close" id="closeReg">&times;</button>
+      </div>
+      <form id="regForm">
+        <div class="form-group"><label>Full Name</label><input id="regName" class="form-control" required /></div>
+        <div class="form-group"><label>Work Email</label><input id="regEmail" type="email" class="form-control"
+            required /></div>
+        <div class="form-group"><label>Department</label><select id="regDept" class="form-control">
+            <option>Executive</option>
+            <option>E-Commerce</option>
+            <option>Supply Chain</option>
+            <option>Quick Commerce</option>
+            <option>Finance</option>
+          </select></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Register & Sign
+          In</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById('loginForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const email = document.getElementById('email').value.trim();
+      const name = email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      localStorage.setItem('dh_session', JSON.stringify({ name, email, role: 'Admin' }));
+      window.location.href = '../index.html';
+    });
+    const m = document.getElementById('regModal');
+    document.getElementById('openReg').onclick = () => m.classList.add('open');
+    document.getElementById('closeReg').onclick = () => m.classList.remove('open');
+    document.getElementById('regForm').addEventListener('submit', e => {
+      e.preventDefault();
+      localStorage.setItem('dh_session', JSON.stringify({
+        name: document.getElementById('regName').value.trim(),
+        email: document.getElementById('regEmail').value.trim(),
+        role: document.getElementById('regDept').value
+      }));
+      window.location.href = '../index.html';
+    });
+  </script>
+</body>
+
+</html>

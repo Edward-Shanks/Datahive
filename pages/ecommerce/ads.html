@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — E-Commerce Ads</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script src="../../js/dept-data.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'ecommerce', sub: 'ads', countryTabs: true,
+      title: 'E-Commerce — Advertising',
+      subtitle: 'Ad Spend, Revenue, ACOS, TACOS, ROAS, CPC, CTR, CVR, Pareto & SKU Ads Detail'
+    });
+    function render() {
+      DH_CHARTS.disposeAll();
+      const c = DH_PORTAL.getCountry();
+      const rows = DH_DEPT_DATA.getEcommerceRows(c.code);
+      const sum = k => rows.reduce((t, r) => t + r[k], 0);
+      const sp = sum('ad_spend'), ar = sum('ad_sales'), rev = sum('total_sales'), imp = sum('impressions'), ao = sum('ad_orders');
+
+      root.innerHTML = `
+        <div class="grid-12">
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Ad Spend', value: DH_PORTAL.fmtCur(sp, c) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Ad Revenue', value: DH_PORTAL.fmtCur(ar, c) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'ROAS / ACOS / TACOS', value: `${(ar/sp).toFixed(2)}x · ${(sp/ar*100).toFixed(0)}% · ${(sp/rev*100).toFixed(0)}%` })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Organic Revenue %', value: `${((rev-ar)/rev*100).toFixed(1)}%` })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Impressions', value: DH_METRICS.fmt.num(imp) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Ad Orders', value: DH_METRICS.fmt.num(ao) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Avg CPC', value: DH_PORTAL.fmtCur(0.94, c, 2) })}</div>
+          <div class="col-3">${DH_UI.kpiCard({ label: 'Avg CTR / CVR', value: '0.68% / 13.8%' })}</div>
+        </div>
+        <div class="card" style="margin-bottom:16px;"><div class="card-header"><h2 class="card-title">SKU Contribution — Top 10 SKUs by Gross Sales (Pareto)</h2></div><div id="adsPar" class="chart-box"></div></div>
+        <div class="card"><div class="card-header"><h2 class="card-title">Ads & Sales Detail</h2></div><div id="adsTbl"></div></div>
+      `;
+
+      const top10 = rows.slice().sort((a, b) => b.total_sales - a.total_sales).slice(0, 10);
+      let cum = 0; const t10Sum = top10.reduce((t, r) => t + r.total_sales, 0);
+      DH_CHARTS.mount('adsPar', {
+        tooltip: { trigger: 'axis' },
+        grid: { left: 10, right: 12, top: 20, bottom: 24, containLabel: true },
+        xAxis: { type: 'category', data: top10.map(r => r.sku) },
+        yAxis: [{ type: 'value' }, { type: 'value', max: 100, axisLabel: { formatter: '{value}%' }, splitLine: { show: false } }],
+        series: [
+          { name: 'Gross Sales', type: 'bar', data: top10.map(r => +(r.total_sales * c.rate).toFixed(0)), itemStyle: { color: '#4f46e5', borderRadius: [4,4,0,0] } },
+          { name: 'Cum %', type: 'line', yAxisIndex: 1, data: top10.map(r => { cum += r.total_sales; return +(cum / t10Sum * 100).toFixed(1); }), itemStyle: { color: '#f59e0b' } }
+        ]
+      });
+
+      DH_UI.renderTable('adsTbl', rows, [
+        { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong> · ${r.name}` },
+        { key: 'ad_spend', label: 'Spend', num: true, render: r => DH_PORTAL.fmtCur(r.ad_spend, c) },
+        { key: 'ad_sales', label: 'Ad Rev', num: true, render: r => DH_PORTAL.fmtCur(r.ad_sales, c) },
+        { key: 'roas', label: 'ROAS', num: true, render: r => r.roas + 'x' },
+        { key: 'acos', label: 'ACOS', num: true, render: r => r.acos + '%' },
+        { key: 'tacos', label: 'TACOS', num: true, render: r => r.tacos + '%' },
+        { key: 'cpc', label: 'CPC', num: true, render: r => DH_PORTAL.fmtCur(r.cpc, c, 2) },
+        { key: 'ctr', label: 'CTR', num: true, render: r => r.ctr + '%' },
+        { key: 'cvr', label: 'CVR', num: true, render: r => r.cvr + '%' }
+      ], { csvName: `ads_${c.code}.csv` });
+    }
+    window.__DH_PORTAL_RENDER = render;
+    render();
+  </script>
+</body>
+</html>

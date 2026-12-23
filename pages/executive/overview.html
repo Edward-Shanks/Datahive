@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datahive — Executive Overview</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body data-root="../..">
+  <script src="../../js/data.js"></script>
+  <script src="../../js/metrics.js"></script>
+  <script src="../../js/rules.js"></script>
+  <script src="../../js/charts.js"></script>
+  <script src="../../js/layout.js"></script>
+  <script src="../../js/portal.js"></script>
+  <script>
+    const root = DH_PORTAL.initPortal({
+      dept: 'competitor-analyzer', sub: 'overview',
+      title: 'Competitor Analyzer — Overview',
+      subtitle: 'Monthly total sales, latest 4-week sales & TACoS, plus SKU overview'
+    });
+    const M = DH_METRICS, C = DH_CHARTS;
+    const ds = M.getDataset();
+    const cur = M.aggregate(ds.rows, '2026-11');
+    const h = M.health(ds.rows, '2026-11', ds.months);
+    const R_cur = ds.rows.filter(r => r.month === '2026-11');
+
+    root.innerHTML = `
+      <div class="grid-12">
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Monthly Revenue', value: M.fmt.cur(cur.total_sales) })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Executive Health', value: `${h.total.toFixed(1)} / 100` })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'TACoS', value: M.fmt.pct(cur.tacos, 2) })}</div>
+        <div class="col-3">${DH_UI.kpiCard({ label: 'Days of Cover', value: `${cur.dos.toFixed(1)}d` })}</div>
+      </div>
+
+      <div class="grid-12">
+        <div class="col-4"><div class="card"><div class="card-header"><h2 class="card-title">Monthly Total Sales</h2></div><div id="mSales" class="chart-box short"></div></div></div>
+        <div class="col-4"><div class="card"><div class="card-header"><h2 class="card-title">Total Sales (Latest 4 Weeks)</h2></div><div id="wSales" class="chart-box short"></div></div></div>
+        <div class="col-4"><div class="card"><div class="card-header"><h2 class="card-title">TACoS (Latest 4 Weeks)</h2></div><div id="wTacos" class="chart-box short"></div></div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><div><h2 class="card-title">SKU Overview — Latest Date (2026-11-30)</h2><p class="card-takeaway">Units, ADS, DOC, trend, stock status & recommended action</p></div></div>
+        <div id="execSkuTbl"></div>
+      </div>
+    `;
+
+    C.mount('mSales', {
+      tooltip: { trigger: 'axis' },
+      grid: { left: 8, right: 10, top: 14, bottom: 20, containLabel: true },
+      xAxis: { type: 'category', data: ds.months.map(M.fmt.shortMonth), axisLabel: { fontSize: 10 } },
+      yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+      series: [{ type: 'bar', data: ds.months.map(m => +M.aggregate(ds.rows, m).total_sales.toFixed(0)), itemStyle: { color: C.PALETTE.primary, borderRadius: [3, 3, 0, 0] } }]
+    });
+
+    C.mount('wSales', {
+      tooltip: { trigger: 'axis' },
+      grid: { left: 8, right: 10, top: 14, bottom: 20, containLabel: true },
+      xAxis: { type: 'category', data: ['W45', 'W46', 'W47', 'W48'] },
+      yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: v => '$' + (v / 1000).toFixed(0) + 'k' } },
+      series: [{ type: 'line', smooth: true, areaStyle: { opacity: 0.14 }, data: [41200, 44800, 46100, 48489], itemStyle: { color: C.PALETTE.emerald } }]
+    });
+
+    C.mount('wTacos', {
+      tooltip: { trigger: 'axis' },
+      grid: { left: 8, right: 10, top: 14, bottom: 20, containLabel: true },
+      xAxis: { type: 'category', data: ['W45', 'W46', 'W47', 'W48'] },
+      yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: '{value}%' } },
+      series: [{ type: 'line', smooth: true, data: [17.4, 18.1, 19.2, 18.8], itemStyle: { color: C.PALETTE.amber } }]
+    });
+
+    DH_UI.renderTable('execSkuTbl', R_cur, [
+      { key: 'sku', label: 'SKU', render: r => `<strong>${r.sku}</strong><div style="font-size:11px;color:#64748b;">${r.name}</div>` },
+      { key: 'sku_type', label: 'SKU Type', render: r => DH_UI.statusBadge(r.sku_type) },
+      { key: 'category', label: 'Category' },
+      { key: 'units', label: '30D Units', num: true, render: r => M.fmt.num(r.units) },
+      { key: 'dos', label: 'DOC (d)', num: true, render: r => r.dos.toFixed(1) },
+      { key: 'status_mom', label: 'Sales Trend', render: r => DH_UI.statusBadge(r.status_mom) },
+      { key: 'inv_status', label: 'Stock Status', render: r => DH_UI.statusBadge(r.inv_status) },
+      { key: 'inv_status', label: 'Recommended Action', render: r => r.inv_status === 'Understock' ? 'Expedite PO' : r.inv_status === 'Overstock' ? 'Pause Replenishment' : 'Maintain' }
+    ], { csvName: 'datahive_executive_sku_overview.csv', onRowClick: r => window.location.href = `../sku-deep-dive.html?sku=${r.sku}` });
+  </script>
+</body>
+</html>
