@@ -6,9 +6,194 @@
   <title>Datahive — Container Tracking</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="../../css/styles.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    /* Scoped Container Tracking Workspace Styles (Light & Dark Theme Ready) */
+    .ct-status-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 600; white-space: nowrap;
+      border: 1px solid transparent;
+    }
+    .ct-status-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    .ct-status-green { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .ct-status-green .ct-status-dot { background: #059669; }
+    .ct-status-blue { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .ct-status-blue .ct-status-dot { background: #2563eb; }
+    .ct-status-amber { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+    .ct-status-amber .ct-status-dot { background: #d97706; }
+    .ct-status-red { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+    .ct-status-red .ct-status-dot { background: #dc2626; }
+
+    /* Aging badges: 0-30 green, 31-60 yellow, 61-90 orange, 91-120 deep orange, >120 red */
+    .ct-aging-badge {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px;
+      font-size: 11px; font-weight: 600; white-space: nowrap; border: 1px solid transparent;
+    }
+    .ct-age-0-30 { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .ct-age-31-60 { background: #fefce8; color: #854d0e; border-color: #fde047; }
+    .ct-age-61-90 { background: #fff7ed; color: #c2410c; border-color: #fdba74; }
+    .ct-age-91-120 { background: #ffedd5; color: #9a3412; border-color: #fb923c; }
+    .ct-age-120plus { background: #fef2f2; color: #b91c1c; border-color: #fca5a5; }
+
+    html[data-theme="dark"] .ct-status-green, html[data-theme="dark"] .ct-age-0-30 { background: rgba(16,185,129,0.16); color: #6ee7b7; border-color: rgba(16,185,129,0.35); }
+    html[data-theme="dark"] .ct-status-blue { background: rgba(59,130,246,0.16); color: #93c5fd; border-color: rgba(59,130,246,0.35); }
+    html[data-theme="dark"] .ct-status-amber, html[data-theme="dark"] .ct-age-31-60 { background: rgba(245,158,11,0.16); color: #fcd34d; border-color: rgba(245,158,11,0.35); }
+    html[data-theme="dark"] .ct-age-61-90 { background: rgba(249,115,22,0.18); color: #fdba74; border-color: rgba(249,115,22,0.38); }
+    html[data-theme="dark"] .ct-age-91-120 { background: rgba(234,88,12,0.22); color: #fb923c; border-color: rgba(234,88,12,0.45); }
+    html[data-theme="dark"] .ct-status-red, html[data-theme="dark"] .ct-age-120plus { background: rgba(239,68,68,0.16); color: #fca5a5; border-color: rgba(239,68,68,0.35); }
+
+    /* Filters Grid */
+    .ct-filter-grid {
+      display: grid;
+      grid-template-columns: 1.7fr repeat(6, minmax(115px, 1fr)) auto;
+      gap: 10px;
+      align-items: end;
+    }
+    .ct-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .ct-field label {
+      font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.04em; color: var(--dh-text-muted);
+    }
+    .ct-field input, .ct-field select { width: 100%; }
+
+    /* Route Visual */
+    .ct-route-inline { display: flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
+    .ct-route-arrow { color: var(--dh-text-muted); font-weight: 600; }
+    .ct-route-card {
+      display: flex; align-items: center; gap: 14px;
+      background: var(--dh-surface-alt); border: 1px solid var(--dh-border);
+      border-radius: 10px; padding: 12px 16px; margin-top: 14px; flex-wrap: wrap;
+    }
+    .ct-route-node { min-width: 110px; }
+    .ct-route-node-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dh-text-muted); }
+    .ct-route-node-val { font-size: 14px; font-weight: 700; color: var(--dh-text); margin-top: 1px; }
+    .ct-route-line {
+      flex: 1; min-width: 120px; position: relative; height: 2px;
+      background: repeating-linear-gradient(90deg, var(--dh-primary) 0 8px, transparent 8px 13px);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .ct-route-line::before, .ct-route-line::after {
+      content: ''; position: absolute; width: 9px; height: 9px; border-radius: 50%;
+      background: var(--dh-primary); border: 2px solid var(--dh-surface);
+    }
+    .ct-route-line::before { left: -2px; }
+    .ct-route-line::after { right: -2px; background: var(--dh-green); }
+    .ct-route-pill {
+      background: var(--dh-surface); border: 1px solid var(--dh-border);
+      border-radius: 99px; padding: 2px 10px; font-size: 11px; font-weight: 600;
+      color: var(--dh-text-secondary); z-index: 1;
+    }
+
+    /* Clickable parent container row */
+    .ct-row { cursor: pointer; transition: background 0.14s; }
+    .ct-row:hover td { background: var(--dh-primary-soft) !important; }
+    .ct-container-code { font-weight: 700; color: var(--dh-primary); }
+    .ct-submeta { font-size: 11px; color: var(--dh-text-muted); margin-top: 2px; }
+
+    /* Detail Action Bar */
+    .ct-detail-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
+    }
+    .ct-header-grid {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 16px; flex-wrap: wrap;
+    }
+    .ct-meta-strip {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px; margin-top: 14px;
+    }
+    .ct-meta-tile {
+      background: var(--dh-surface-alt); border: 1px solid var(--dh-border);
+      border-radius: 8px; padding: 9px 12px;
+    }
+    .ct-meta-tile-label { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dh-text-muted); }
+    .ct-meta-tile-val { font-size: 13px; font-weight: 600; color: var(--dh-text); margin-top: 2px; }
+
+    /* Horizontal Milestone Stepper */
+    .ct-stepper {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 0; position: relative; padding: 8px 0 4px;
+    }
+    .ct-step {
+      position: relative; display: flex; flex-direction: column; align-items: center;
+      text-align: center; padding: 0 8px;
+    }
+    .ct-step:not(:last-child)::after {
+      content: ''; position: absolute; top: 14px; left: calc(50% + 16px); right: calc(-50% + 16px);
+      height: 2px; background: var(--dh-border-strong); z-index: 0;
+    }
+    .ct-step.done:not(:last-child)::after { background: var(--dh-green); }
+    .ct-step.overdue:not(:last-child)::after { background: var(--dh-red); }
+    .ct-step-circle {
+      width: 28px; height: 28px; border-radius: 50%; position: relative; z-index: 1;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700;
+      background: var(--dh-surface-alt); border: 2px solid var(--dh-border-strong); color: var(--dh-text-muted);
+    }
+    .ct-step.done .ct-step-circle { background: var(--dh-green-bg); border-color: var(--dh-green); color: var(--dh-green); }
+    .ct-step.overdue .ct-step-circle { background: var(--dh-red-bg); border-color: var(--dh-red); color: var(--dh-red); }
+    .ct-step.active .ct-step-circle { background: var(--dh-primary-soft); border-color: var(--dh-primary); color: var(--dh-primary); }
+    .ct-step-label { font-size: 11.5px; font-weight: 600; color: var(--dh-text); margin-top: 8px; }
+    .ct-step-date { font-size: 11.5px; color: var(--dh-text-muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .ct-step.overdue .ct-step-label, .ct-step.overdue .ct-step-date { color: var(--dh-red); font-weight: 600; }
+    .ct-step-flag {
+      margin-top: 4px; font-size: 10px; font-weight: 700; text-transform: uppercase;
+      color: var(--dh-red); background: var(--dh-red-bg); border: 1px solid var(--dh-red-border);
+      padding: 1px 6px; border-radius: 99px;
+    }
+
+    /* Footer totals row */
+    table.dh-table tfoot td {
+      background: var(--dh-surface-alt);
+      border-top: 2px solid var(--dh-border-strong);
+      font-weight: 700;
+      padding: 10px 11px;
+      color: var(--dh-text);
+    }
+
+    /* Logistics KV grid */
+    .ct-kv-grid {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+    }
+    .ct-kv-item {
+      border: 1px solid var(--dh-border); border-radius: 8px;
+      padding: 10px 12px; background: var(--dh-surface-alt);
+    }
+    .ct-kv-label { font-size: 10.5px; font-weight: 600; color: var(--dh-text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .ct-kv-val { font-size: 13.5px; font-weight: 700; color: var(--dh-text); margin-top: 3px; font-variant-numeric: tabular-nums; }
+
+    /* Toast */
+    .ct-toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 200;
+      background: #0f172a; color: #fff; padding: 9px 14px; border-radius: 8px;
+      font-size: 12.5px; font-weight: 600; box-shadow: var(--dh-shadow-md);
+      opacity: 0; transform: translateY(10px); transition: all 0.2s ease; pointer-events: none;
+    }
+    .ct-toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 1279px) {
+      .ct-filter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .ct-meta-strip, .ct-kv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 767px) {
+      .ct-filter-grid { grid-template-columns: 1fr; }
+      .ct-meta-strip, .ct-kv-grid { grid-template-columns: 1fr; }
+      .ct-stepper { grid-template-columns: 1fr; gap: 12px; }
+      .ct-step { flex-direction: row; text-align: left; gap: 12px; padding: 0; }
+      .ct-step:not(:last-child)::after { display: none; }
+      .ct-step-label { margin-top: 0; }
+    }
+
+    @media print {
+      .dh-main-sidebar, .sidebar-overlay, .topbar, .subtab-bar, .ct-detail-bar, .ct-no-print { display: none !important; }
+      .dh-main-content { margin-left: 0 !important; }
+      .esh-content { padding: 0 !important; max-width: none !important; }
+      .card { break-inside: avoid; box-shadow: none !important; border: 1px solid #cbd5e1 !important; margin-bottom: 12px !important; }
+      .ct-print-title { display: block !important; font-size: 18px; font-weight: 700; margin-bottom: 10px; }
+    }
+    .ct-print-title { display: none; }
+  </style>
 </head>
 <body data-root="../..">
   <script src="../../js/data.js"></script>
@@ -17,73 +202,700 @@
   <script src="../../js/charts.js"></script>
   <script src="../../js/layout.js"></script>
   <script src="../../js/portal.js"></script>
-  <script src="../../js/dept-data.js"></script>
   <script>
     const root = DH_PORTAL.initPortal({
       dept: 'supplychain', sub: 'container',
-      title: 'Container Tracking — Live Map',
-      subtitle: 'Split-screen shipment tracker with origin→destination routes & status filtering (demo array per documentation)'
+      title: 'Container Tracking',
+      subtitle: 'Parent container overview & drill-down SKU shipment details (offline demo dataset)'
     });
-    const list = DH_DEPT_DATA.CONTAINERS;
-    let selectedId = list[0].id;
-    let statusFlt = 'All';
 
-    root.innerHTML = `
-      <div class="card" style="margin-bottom:14px;padding:10px 14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-        <label style="font-size:12px;font-weight:600;">Status Filter:
-          <select id="stFlt" class="filter-select" style="margin-left:6px;">
-            <option>All</option><option>In-Transit</option><option>Arriving</option><option>Delayed</option><option>Delivered</option>
-          </select>
-        </label>
-        <span style="font-size:12px;color:#64748b;" id="selCount">${list.length} active shipments</span>
-      </div>
-      <div class="split-tracker">
-        <div class="shipment-list" id="shipList"></div>
-        <div class="map-frame" id="mapBox"></div>
-      </div>
-    `;
+    /* =====================================================================
+       Embedded Demo Data — Exact internal field names required by spec
+       Each row is one SKU line item; multiple SKU rows share Container_No
+       ===================================================================== */
+    const RAW_LINES = [
+      // --- Exact demo rows provided by user ---
+      {
+        Container_No: '642 / CMAU6705836', Reference_No: 'CPC25NL', SKU: 'SKU-01',
+        Cases: 1500, Box_per_Case: 8, QTY_in_Box: 12000,
+        Unit_price_per_Box: 1.03, Commission_per_Box: 250, Total_price_per_Box: 1.03, Total_Amount_per_SKU: 12390,
+        ETA_Warehouse: '2026-01-02', Dispatched_Date_from_WH: '2025-11-11', Departure_Date_from_Port: '2025-11-17', Arrival_Date_on_Port: '2026-01-02',
+        Transit_Time: 46, WH_Arrival_Month: 'Jan 26', Origin: 'China', Destination_Port: 'NY USA', US_WH_Name: 'Amazon-AE01',
+        Main_Delivery_Date: '01-May-2026', Status: 'Reached', Reflecting_in_WH_Inventory: 'Yes', Main_Container_No: '642',
+        Delivery_Type: 'One-Location Delivery', Location: 'East', Type: '0',
+        Supplier_Name: 'H.T. BARMA LTD.', Invoice_No: 'HTB-EINV-25-018', Month_Year: '2026-05-01', Month_diff: 5, Aging: 'More than 120 days'
+      },
+      {
+        Container_No: '642 / CMAU6705836', Reference_No: 'CPC25NL', SKU: 'SKU-02',
+        Cases: 1000, Box_per_Case: 4, QTY_in_Box: 4000,
+        Unit_price_per_Box: 10.15, Commission_per_Box: 0, Total_price_per_Box: 10.15, Total_Amount_per_SKU: 4060,
+        ETA_Warehouse: '2026-01-02', Dispatched_Date_from_WH: '2025-11-11', Departure_Date_from_Port: '2025-11-17', Arrival_Date_on_Port: '2026-01-02',
+        Transit_Time: 46, WH_Arrival_Month: 'Jan 26', Origin: 'China', Destination_Port: 'NY USA', US_WH_Name: 'Amazon-AE01',
+        Main_Delivery_Date: '01-May-2026', Status: 'Reached', Reflecting_in_WH_Inventory: 'Yes', Main_Container_No: '642',
+        Delivery_Type: 'One-Location Delivery', Location: 'East', Type: '0',
+        Supplier_Name: 'H.T. BARMA LTD.', Invoice_No: 'HTB-EINV-25-018', Month_Year: '2026-05-01', Month_diff: 5, Aging: 'More than 120 days'
+      },
+      {
+        Container_No: '643 / TGHU6344783', Reference_No: 'CPC25NL', SKU: 'SKU-03',
+        Cases: 2000, Box_per_Case: 2, QTY_in_Box: 12000,
+        Unit_price_per_Box: 20.51, Commission_per_Box: 0, Total_price_per_Box: 20.51, Total_Amount_per_SKU: 4102,
+        ETA_Warehouse: '2026-01-02', Dispatched_Date_from_WH: '2025-11-11', Departure_Date_from_Port: '2025-11-17', Arrival_Date_on_Port: '2026-01-02',
+        Transit_Time: 46, WH_Arrival_Month: 'Jan 26', Origin: 'China', Destination_Port: 'NY USA', US_WH_Name: 'Amazon-AE01',
+        Main_Delivery_Date: '01-May-2026', Status: 'Reached', Reflecting_in_WH_Inventory: 'Yes', Main_Container_No: '643',
+        Delivery_Type: 'One-Location Delivery', Location: 'East', Type: '0',
+        Supplier_Name: 'H.T. BARMA LTD.', Invoice_No: 'HTB-EINV-25-018', Month_Year: '2026-05-01', Month_diff: 5, Aging: 'More than 120 days'
+      },
+      {
+        Container_No: '643 / TGHU6344783', Reference_No: 'CPC25NL', SKU: 'SKU-04',
+        Cases: 2000, Box_per_Case: 2, QTY_in_Box: 12000,
+        Unit_price_per_Box: 35.14, Commission_per_Box: 0, Total_price_per_Box: 35.14, Total_Amount_per_SKU: 7028,
+        ETA_Warehouse: '2026-01-02', Dispatched_Date_from_WH: '2025-11-11', Departure_Date_from_Port: '2025-11-17', Arrival_Date_on_Port: '2026-01-02',
+        Transit_Time: 46, WH_Arrival_Month: 'Jan 26', Origin: 'China', Destination_Port: 'NY USA', US_WH_Name: 'Amazon-AE01',
+        Main_Delivery_Date: '01-May-2026', Status: 'Reached', Reflecting_in_WH_Inventory: 'Yes', Main_Container_No: '643',
+        Delivery_Type: 'One-Location Delivery', Location: 'East', Type: '0',
+        Supplier_Name: 'H.T. BARMA LTD.', Invoice_No: 'HTB-EINV-25-018', Month_Year: '2026-05-01', Month_diff: 5, Aging: 'More than 120 days'
+      },
 
-    let map = null, layerGroup = null;
-    function initMap() {
-      const box = document.getElementById('mapBox');
-      if (typeof L === 'undefined') {
-        box.innerHTML = `<div style="padding:30px;text-align:center;color:#64748b;">Leaflet map tiles require internet access. All container details remain visible on the left panel.</div>`;
-        return;
+      // --- Additional demo containers covering all statuses & aging buckets ---
+      {
+        Container_No: '648 / MSCU8841205', Reference_No: 'BPP26US', SKU: 'SKU-05',
+        Cases: 1200, Box_per_Case: 6, QTY_in_Box: 7200,
+        Unit_price_per_Box: 8.40, Commission_per_Box: 0, Total_price_per_Box: 8.40, Total_Amount_per_SKU: 60480,
+        ETA_Warehouse: '2027-01-12', Dispatched_Date_from_WH: '2026-11-22', Departure_Date_from_Port: '2026-11-28', Arrival_Date_on_Port: '2027-01-08',
+        Transit_Time: 41, WH_Arrival_Month: 'Jan 27', Origin: 'India', Destination_Port: 'LA USA', US_WH_Name: 'AWD-West02',
+        Main_Delivery_Date: '2027-01-16', Status: 'In-Transit', Reflecting_in_WH_Inventory: 'No', Main_Container_No: '648',
+        Delivery_Type: 'Multi-Location Split', Location: 'West', Type: '40HC',
+        Supplier_Name: 'GreenFiber Exports Pvt Ltd', Invoice_No: 'GFE-INV-26-114', Month_Year: '2027-01-01', Month_diff: 1, Aging: '31-60 days'
+      },
+      {
+        Container_No: '648 / MSCU8841205', Reference_No: 'BPP26US', SKU: 'SKU-06',
+        Cases: 850, Box_per_Case: 8, QTY_in_Box: 6800,
+        Unit_price_per_Box: 5.20, Commission_per_Box: 120, Total_price_per_Box: 5.20, Total_Amount_per_SKU: 35360,
+        ETA_Warehouse: '2027-01-12', Dispatched_Date_from_WH: '2026-11-22', Departure_Date_from_Port: '2026-11-28', Arrival_Date_on_Port: '2027-01-08',
+        Transit_Time: 41, WH_Arrival_Month: 'Jan 27', Origin: 'India', Destination_Port: 'LA USA', US_WH_Name: 'AWD-West02',
+        Main_Delivery_Date: '2027-01-16', Status: 'In-Transit', Reflecting_in_WH_Inventory: 'No', Main_Container_No: '648',
+        Delivery_Type: 'Multi-Location Split', Location: 'West', Type: '40HC',
+        Supplier_Name: 'GreenFiber Exports Pvt Ltd', Invoice_No: 'GFE-INV-26-114', Month_Year: '2027-01-01', Month_diff: 1, Aging: '31-60 days'
+      },
+      {
+        Container_No: '651 / MAEU4920152', Reference_No: 'CTY26EU', SKU: 'SKU-07',
+        Cases: 900, Box_per_Case: 10, QTY_in_Box: 9000,
+        Unit_price_per_Box: 4.75, Commission_per_Box: 0, Total_price_per_Box: 4.75, Total_Amount_per_SKU: 42750,
+        ETA_Warehouse: '2027-01-03', Dispatched_Date_from_WH: '2026-11-18', Departure_Date_from_Port: '2026-11-24', Arrival_Date_on_Port: '2026-12-30',
+        Transit_Time: 36, WH_Arrival_Month: 'Jan 27', Origin: 'China', Destination_Port: 'Savannah USA', US_WH_Name: 'Shipcube-East',
+        Main_Delivery_Date: '2027-01-05', Status: 'Arriving', Reflecting_in_WH_Inventory: 'No', Main_Container_No: '651',
+        Delivery_Type: 'One-Location Delivery', Location: 'East', Type: '40HC',
+        Supplier_Name: 'Pacific Pack Co.', Invoice_No: 'PPC-26-089', Month_Year: '2027-01-01', Month_diff: 1, Aging: '0-30 days'
+      },
+      {
+        Container_No: '645 / COSU7713049', Reference_No: 'WIP26NA', SKU: 'SKU-08',
+        Cases: 1100, Box_per_Case: 4, QTY_in_Box: 4400,
+        Unit_price_per_Box: 11.80, Commission_per_Box: 95, Total_price_per_Box: 11.80, Total_Amount_per_SKU: 51920,
+        ETA_Warehouse: '2026-12-18', Dispatched_Date_from_WH: '2026-10-02', Departure_Date_from_Port: '2026-10-10', Arrival_Date_on_Port: '2026-12-12',
+        Transit_Time: 63, WH_Arrival_Month: 'Dec 26', Origin: 'Vietnam', Destination_Port: 'NY USA', US_WH_Name: 'Amazon-ABE8',
+        Main_Delivery_Date: '2026-12-22', Status: 'Delayed', Reflecting_in_WH_Inventory: 'No', Main_Container_No: '645',
+        Delivery_Type: 'One-Location Delivery', Location: 'East', Type: '40HC',
+        Supplier_Name: 'Mekong Tissue Ltd.', Invoice_No: 'MTL-26-041', Month_Year: '2026-12-01', Month_diff: 2, Aging: '61-90 days'
+      },
+      {
+        Container_No: '641 / HLXU3109821', Reference_No: 'STW26CA', SKU: 'SKU-09',
+        Cases: 650, Box_per_Case: 12, QTY_in_Box: 7800,
+        Unit_price_per_Box: 3.10, Commission_per_Box: 0, Total_price_per_Box: 3.10, Total_Amount_per_SKU: 24180,
+        ETA_Warehouse: '2026-10-14', Dispatched_Date_from_WH: '2026-09-01', Departure_Date_from_Port: '2026-09-07', Arrival_Date_on_Port: '2026-10-11',
+        Transit_Time: 34, WH_Arrival_Month: 'Oct 26', Origin: 'India', Destination_Port: 'Vancouver CA', US_WH_Name: '3PL-West-CA',
+        Main_Delivery_Date: '2026-10-18', Status: 'Delivered', Reflecting_in_WH_Inventory: 'Yes', Main_Container_No: '641',
+        Delivery_Type: 'Direct FC', Location: 'West', Type: '20GP',
+        Supplier_Name: 'GreenFiber Exports Pvt Ltd', Invoice_No: 'GFE-INV-26-073', Month_Year: '2026-10-01', Month_diff: 3, Aging: '91-120 days'
       }
-      map = L.map(box).setView([28, 20], 2);
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap · CARTO' }).addTo(map);
-      layerGroup = L.layerGroup().addTo(map);
+    ];
+
+    /* Group child SKU rows under parent Container_No */
+    function groupContainers(lines) {
+      const map = new Map();
+      for (const row of lines) {
+        if (!map.has(row.Container_No)) {
+          map.set(row.Container_No, {
+            Container_No: row.Container_No,
+            Main_Container_No: row.Main_Container_No,
+            Reference_No: row.Reference_No,
+            Supplier_Name: row.Supplier_Name,
+            Invoice_No: row.Invoice_No,
+            Origin: row.Origin,
+            Destination_Port: row.Destination_Port,
+            US_WH_Name: row.US_WH_Name,
+            ETA_Warehouse: row.ETA_Warehouse,
+            Dispatched_Date_from_WH: row.Dispatched_Date_from_WH,
+            Departure_Date_from_Port: row.Departure_Date_from_Port,
+            Arrival_Date_on_Port: row.Arrival_Date_on_Port,
+            Main_Delivery_Date: row.Main_Delivery_Date,
+            Transit_Time: row.Transit_Time,
+            WH_Arrival_Month: row.WH_Arrival_Month,
+            Month_Year: row.Month_Year,
+            Month_diff: row.Month_diff,
+            Status: row.Status,
+            Reflecting_in_WH_Inventory: row.Reflecting_in_WH_Inventory,
+            Delivery_Type: row.Delivery_Type,
+            Location: row.Location,
+            Type: row.Type,
+            Aging: row.Aging,
+            lines: [],
+            skuCount: 0,
+            totalCases: 0,
+            totalBoxes: 0,
+            totalQty: 0,
+            totalAmount: 0
+          });
+        }
+        const g = map.get(row.Container_No);
+        const lineBoxes = (row.Cases || 0) * (row.Box_per_Case || 0);
+        g.lines.push({ ...row, Total_Boxes: lineBoxes });
+        g.skuCount = g.lines.length;
+        g.totalCases += row.Cases || 0;
+        g.totalBoxes += lineBoxes;
+        g.totalQty += row.QTY_in_Box || 0;
+        g.totalAmount += row.Total_Amount_per_SKU || 0;
+      }
+      return Array.from(map.values());
     }
 
-    function render() {
-      const items = statusFlt === 'All' ? list : list.filter(x => x.status === statusFlt);
-      document.getElementById('selCount').textContent = `${items.length} / ${list.length} shown`;
-      document.getElementById('shipList').innerHTML = items.map(c => `
-        <div class="ship-item ${c.id === selectedId ? 'selected' : ''}" onclick="selectedId='${c.id}';render();">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong>${c.id}</strong>
-            <span class="badge ${c.status === 'Delayed' ? 'badge-red' : c.status === 'Delivered' ? 'badge-green' : c.status === 'Arriving' ? 'badge-amber' : 'badge-indigo'}">${c.status}</span>
-          </div>
-          <div style="font-size:12px;color:#475569;margin-top:4px;">${c.origin} → ${c.dest}</div>
-          <div style="font-size:11px;color:#64748b;margin-top:4px;">${c.type} · Depart ${c.depart} · ETA ${c.eta} · ${DH_METRICS.fmt.num(c.units)} units</div>
-          <div class="progress-track"><div class="progress-fill" style="width:${c.progress}%;"></div></div>
+    const CONTAINERS = groupContainers(RAW_LINES);
+
+    /* Formatting helpers */
+    const fmtUsd = (v, d = 2) => '$' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+    const fmtNum = v => Number(v || 0).toLocaleString('en-US');
+
+    function parseAnyDate(str) {
+      if (!str || str === '—') return null;
+      const d = new Date(str);
+      if (!isNaN(d.getTime())) return d;
+      return null;
+    }
+
+    function fmtDateDisplay(str) {
+      if (!str) return '—';
+      const d = parseAnyDate(str);
+      if (!d) return str;
+      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    function statusClass(status) {
+      if (status === 'Reached' || status === 'Delivered') return 'ct-status-green';
+      if (status === 'In-Transit') return 'ct-status-blue';
+      if (status === 'Arriving') return 'ct-status-amber';
+      return 'ct-status-red';
+    }
+
+    function agingClass(aging) {
+      if (aging === '0-30 days') return 'ct-age-0-30';
+      if (aging === '31-60 days') return 'ct-age-31-60';
+      if (aging === '61-90 days') return 'ct-age-61-90';
+      if (aging === '91-120 days') return 'ct-age-91-120';
+      return 'ct-age-120plus';
+    }
+
+    function statusPill(status) {
+      return `<span class="ct-status-pill ${statusClass(status)}"><span class="ct-status-dot"></span>${status}</span>`;
+    }
+
+    function agingBadge(aging) {
+      return `<span class="ct-aging-badge ${agingClass(aging)}">${aging}</span>`;
+    }
+
+    function showToast(msg) {
+      let t = document.getElementById('ctToast');
+      if (!t) {
+        t = document.createElement('div');
+        t.id = 'ctToast';
+        t.className = 'ct-toast';
+        document.body.appendChild(t);
+      }
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+
+    /* State */
+    const state = {
+      selectedContainerNo: null,
+      search: '',
+      status: 'All',
+      aging: 'All',
+      origin: 'All',
+      dest: 'All',
+      supplier: 'All',
+      whMonth: 'All'
+    };
+
+    const uniqueOpts = (arr, key) => ['All', ...new Set(arr.map(x => x[key]).filter(Boolean))];
+    const AGING_OPTIONS = ['All', '0-30 days', '31-60 days', '61-90 days', '91-120 days', 'More than 120 days'];
+    const STATUS_OPTIONS = ['All', 'In-Transit', 'Arriving', 'Delayed', 'Delivered', 'Reached'];
+
+    function getFilteredContainers() {
+      const q = state.search.trim().toLowerCase();
+      return CONTAINERS.filter(c => {
+        if (state.status !== 'All' && c.Status !== state.status) return false;
+        if (state.aging !== 'All' && c.Aging !== state.aging) return false;
+        if (state.origin !== 'All' && c.Origin !== state.origin) return false;
+        if (state.dest !== 'All' && c.Destination_Port !== state.dest) return false;
+        if (state.supplier !== 'All' && c.Supplier_Name !== state.supplier) return false;
+        if (state.whMonth !== 'All' && c.WH_Arrival_Month !== state.whMonth) return false;
+        if (q) {
+          const hitParent = [c.Container_No, c.Main_Container_No, c.Reference_No, c.Supplier_Name, c.Invoice_No]
+            .some(v => String(v || '').toLowerCase().includes(q));
+          const hitSku = c.lines.some(l => String(l.SKU || '').toLowerCase().includes(q));
+          if (!hitParent && !hitSku) return false;
+        }
+        return true;
+      });
+    }
+
+    /* =====================================================================
+       LEVEL 1 — Container List View
+       ===================================================================== */
+    function renderListView() {
+      const list = getFilteredContainers();
+      const totalContainers = list.length;
+      const totalSkus = list.reduce((t, c) => t + c.skuCount, 0);
+      const totalCases = list.reduce((t, c) => t + c.totalCases, 0);
+      const totalBoxes = list.reduce((t, c) => t + c.totalBoxes, 0);
+      const totalValue = list.reduce((t, c) => t + c.totalAmount, 0);
+      const delayedOrOld = list.filter(c => c.Status === 'Delayed' || c.Aging === 'More than 120 days').length;
+
+      const origins = uniqueOpts(CONTAINERS, 'Origin');
+      const dests = uniqueOpts(CONTAINERS, 'Destination_Port');
+      const suppliers = uniqueOpts(CONTAINERS, 'Supplier_Name');
+      const whMonths = uniqueOpts(CONTAINERS, 'WH_Arrival_Month');
+
+      root.innerHTML = `
+        <div class="grid-12">
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Total Containers', value: fmtNum(totalContainers) })}</div>
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Total SKUs', value: fmtNum(totalSkus) })}</div>
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Total Cases', value: fmtNum(totalCases) })}</div>
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Total Boxes', value: fmtNum(totalBoxes) })}</div>
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Shipment Value', value: fmtUsd(totalValue, 0) })}</div>
+          <div class="col-2">${DH_UI.kpiCard({ label: 'Delayed / >120d', value: fmtNum(delayedOrOld), deltaHtml: delayedOrOld ? `<span class="kpi-delta delta-down">Needs attention</span>` : `<span class="kpi-delta delta-up">On track</span>` })}</div>
         </div>
-      `).join('');
 
-      if (map && layerGroup) {
-        layerGroup.clearLayers();
-        items.forEach(c => {
-          const focus = c.id === selectedId;
-          L.polyline([c.oCoord, c.dCoord], { color: focus ? '#4f46e5' : '#94a3b8', weight: focus ? 3.5 : 1.5, dashArray: focus ? null : '5 5' }).addTo(layerGroup);
-          L.circleMarker(c.oCoord, { radius: 5, color: '#0ea5e9', fillOpacity: 0.9 }).bindPopup(`${c.id} Origin: ${c.origin}`).addTo(layerGroup);
-          L.circleMarker(c.dCoord, { radius: 6, color: focus ? '#ef4444' : '#10b981', fillOpacity: 0.95 }).bindPopup(`${c.id} Dest: ${c.dest} (ETA ${c.eta})`).addTo(layerGroup);
+        <div class="card ct-no-print" style="margin-bottom:16px;">
+          <div class="ct-filter-grid">
+            <div class="ct-field">
+              <label for="ctSearch">Search</label>
+              <input id="ctSearch" type="search" class="search-input" placeholder="Container #, SKU, supplier, invoice…" value="${state.search.replace(/"/g, '&quot;')}" />
+            </div>
+            <div class="ct-field">
+              <label for="ctStatus">Status</label>
+              <select id="ctStatus" class="filter-select">
+                ${STATUS_OPTIONS.map(s => `<option value="${s}" ${s === state.status ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+            </div>
+            <div class="ct-field">
+              <label for="ctAging">Aging</label>
+              <select id="ctAging" class="filter-select">
+                ${AGING_OPTIONS.map(a => `<option value="${a}" ${a === state.aging ? 'selected' : ''}>${a}</option>`).join('')}
+              </select>
+            </div>
+            <div class="ct-field">
+              <label for="ctOrigin">Origin</label>
+              <select id="ctOrigin" class="filter-select">
+                ${origins.map(o => `<option value="${o}" ${o === state.origin ? 'selected' : ''}>${o}</option>`).join('')}
+              </select>
+            </div>
+            <div class="ct-field">
+              <label for="ctDest">Destination Port</label>
+              <select id="ctDest" class="filter-select">
+                ${dests.map(d => `<option value="${d}" ${d === state.dest ? 'selected' : ''}>${d}</option>`).join('')}
+              </select>
+            </div>
+            <div class="ct-field">
+              <label for="ctSupplier">Supplier</label>
+              <select id="ctSupplier" class="filter-select">
+                ${suppliers.map(s => `<option value="${s}" ${s === state.supplier ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+            </div>
+            <div class="ct-field">
+              <label for="ctWhMonth">WH Arrival Month</label>
+              <select id="ctWhMonth" class="filter-select">
+                ${whMonths.map(m => `<option value="${m}" ${m === state.whMonth ? 'selected' : ''}>${m}</option>`).join('')}
+              </select>
+            </div>
+            <button type="button" class="btn btn-sm" id="ctResetBtn" style="height:32px;">Reset</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">All Shipments (${list.length} container${list.length === 1 ? '' : 's'})</h2>
+              <p class="card-takeaway">Click any container row to open its full shipment timeline, SKU lines &amp; commercial details</p>
+            </div>
+            <button type="button" class="btn btn-sm ct-no-print" id="ctExportListBtn">Export CSV</button>
+          </div>
+          <div class="table-wrap">
+            <table class="dh-table">
+              <thead>
+                <tr>
+                  <th>Container No</th>
+                  <th>Supplier</th>
+                  <th>Origin → Destination</th>
+                  <th>ETA Warehouse</th>
+                  <th>Status</th>
+                  <th class="num">SKUs</th>
+                  <th class="num">Total Cases</th>
+                  <th class="num">Total Boxes</th>
+                  <th class="num">Total Amount</th>
+                  <th>Aging</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${list.length ? list.map(c => `
+                  <tr class="ct-row" data-container="${c.Container_No.replace(/"/g, '&quot;')}">
+                    <td>
+                      <div class="ct-container-code">${c.Container_No}</div>
+                      <div class="ct-submeta">Ref: ${c.Reference_No} · ${c.Invoice_No}</div>
+                    </td>
+                    <td>
+                      <div style="font-weight:500;">${c.Supplier_Name}</div>
+                      <div class="ct-submeta">${c.US_WH_Name}</div>
+                    </td>
+                    <td>
+                      <div class="ct-route-inline">
+                        <span>${c.Origin}</span>
+                        <span class="ct-route-arrow">→</span>
+                        <strong>${c.Destination_Port}</strong>
+                      </div>
+                      <div class="ct-submeta">${c.Delivery_Type}</div>
+                    </td>
+                    <td class="tabular">
+                      <div>${fmtDateDisplay(c.ETA_Warehouse)}</div>
+                      <div class="ct-submeta">${c.WH_Arrival_Month}</div>
+                    </td>
+                    <td>${statusPill(c.Status)}</td>
+                    <td class="num">${fmtNum(c.skuCount)}</td>
+                    <td class="num">${fmtNum(c.totalCases)}</td>
+                    <td class="num">${fmtNum(c.totalBoxes)}</td>
+                    <td class="num"><strong>${fmtUsd(c.totalAmount)}</strong></td>
+                    <td>${agingBadge(c.Aging)}</td>
+                  </tr>
+                `).join('') : `
+                  <tr>
+                    <td colspan="10" style="text-align:center;color:var(--dh-text-muted);padding:36px;">
+                      No containers match your current search or filters.
+                    </td>
+                  </tr>
+                `}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+      // Wire filters
+      const searchEl = document.getElementById('ctSearch');
+      searchEl.addEventListener('input', e => {
+        state.search = e.target.value;
+        const pos = e.target.selectionStart;
+        renderListView();
+        const nf = document.getElementById('ctSearch');
+        if (nf) { nf.focus(); nf.setSelectionRange(pos, pos); }
+      });
+      [
+        ['ctStatus', 'status'], ['ctAging', 'aging'], ['ctOrigin', 'origin'],
+        ['ctDest', 'dest'], ['ctSupplier', 'supplier'], ['ctWhMonth', 'whMonth']
+      ].forEach(([id, key]) => {
+        document.getElementById(id).addEventListener('change', e => {
+          state[key] = e.target.value;
+          renderListView();
         });
-      }
+      });
+      document.getElementById('ctResetBtn').addEventListener('click', () => {
+        state.search = ''; state.status = 'All'; state.aging = 'All';
+        state.origin = 'All'; state.dest = 'All'; state.supplier = 'All'; state.whMonth = 'All';
+        renderListView();
+      });
+      document.getElementById('ctExportListBtn').addEventListener('click', () => {
+        DH_UI.exportCsv('datahive_containers_summary.csv', list, [
+          { key: 'Container_No', label: 'Container_No' },
+          { key: 'Main_Container_No', label: 'Main_Container_No' },
+          { key: 'Reference_No', label: 'Reference_No' },
+          { key: 'Supplier_Name', label: 'Supplier_Name' },
+          { key: 'Invoice_No', label: 'Invoice_No' },
+          { key: 'Origin', label: 'Origin' },
+          { key: 'Destination_Port', label: 'Destination_Port' },
+          { key: 'ETA_Warehouse', label: 'ETA_Warehouse' },
+          { key: 'WH_Arrival_Month', label: 'WH_Arrival_Month' },
+          { key: 'Status', label: 'Status' },
+          { key: 'skuCount', label: 'SKU_Count' },
+          { key: 'totalCases', label: 'Total_Cases' },
+          { key: 'totalBoxes', label: 'Total_Boxes' },
+          { key: 'totalAmount', label: 'Total_Amount_USD' },
+          { key: 'Aging', label: 'Aging' }
+        ]);
+      });
+
+      // Row click -> Detail View
+      root.querySelectorAll('.ct-row[data-container]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          state.selectedContainerNo = tr.dataset.container;
+          renderDetailView(state.selectedContainerNo);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
     }
-    window.render = render;
-    document.getElementById('stFlt').onchange = e => { statusFlt = e.target.value; render(); };
-    initMap();
-    render();
+
+    /* =====================================================================
+       LEVEL 2 — Shipment Detail View
+       ===================================================================== */
+    function renderDetailView(containerNo) {
+      const c = CONTAINERS.find(x => x.Container_No === containerNo);
+      if (!c) { state.selectedContainerNo = null; renderListView(); return; }
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const isComplete = c.Status === 'Reached' || c.Status === 'Delivered';
+
+      const milestones = [
+        { label: 'Dispatched from WH', date: c.Dispatched_Date_from_WH },
+        { label: 'Departed Port', date: c.Departure_Date_from_Port },
+        { label: 'Arrived at Port', date: c.Arrival_Date_on_Port },
+        { label: 'ETA Warehouse', date: c.ETA_Warehouse },
+        { label: 'Main Delivery Date', date: c.Main_Delivery_Date }
+      ].map((m, idx) => {
+        const d = parseAnyDate(m.date);
+        const past = d && d <= today;
+        let cls = '';
+        let overdue = false;
+        if (isComplete) {
+          cls = 'done';
+        } else if (c.Status === 'Delayed' && idx >= 2) {
+          cls = 'overdue'; overdue = true;
+        } else if (past && idx >= 3) {
+          cls = 'overdue'; overdue = true;
+        } else if (past) {
+          cls = 'done';
+        } else {
+          cls = idx === 0 ? 'done' : '';
+        }
+        const icon = cls === 'done' ? '✓' : (overdue ? '!' : (idx + 1));
+        return { ...m, cls, overdue, icon };
+      });
+
+      const reflectingHtml = c.Reflecting_in_WH_Inventory === 'Yes'
+        ? `<span class="badge badge-green">● Reflecting in WH Inventory: Yes</span>`
+        : `<span class="badge badge-slate">○ Reflecting in WH Inventory: No</span>`;
+
+      root.innerHTML = `
+        <div class="ct-print-title">Datahive Shipment Report — Container ${c.Container_No}</div>
+
+        <div class="ct-detail-bar ct-no-print">
+          <button type="button" class="btn" id="ctBackBtn">← Back to all containers</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn" id="ctCopyBtn">Copy container number</button>
+            <button type="button" class="btn" id="ctExportSkuBtn">Export SKU CSV</button>
+            <button type="button" class="btn btn-primary" onclick="window.print()">Print / Export PDF</button>
+          </div>
+        </div>
+
+        <!-- Header Card -->
+        <div class="card" style="margin-bottom:16px;">
+          <div class="ct-header-grid">
+            <div>
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--dh-text-muted);">Parent Shipment</div>
+              <h2 style="margin:2px 0 6px;font-size:22px;letter-spacing:-0.02em;color:var(--dh-text);">${c.Container_No}</h2>
+              <div style="font-size:13px;color:var(--dh-text-secondary);display:flex;gap:14px;flex-wrap:wrap;">
+                <span><strong>Main Container:</strong> ${c.Main_Container_No}</span>
+                <span><strong>Reference:</strong> ${c.Reference_No}</span>
+                <span><strong>Supplier:</strong> ${c.Supplier_Name}</span>
+                <span><strong>Invoice:</strong> ${c.Invoice_No}</span>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              ${statusPill(c.Status)}
+              ${agingBadge(c.Aging)}
+              ${reflectingHtml}
+            </div>
+          </div>
+
+          <div class="ct-route-card">
+            <div class="ct-route-node">
+              <div class="ct-route-node-label">Origin</div>
+              <div class="ct-route-node-val">${c.Origin}</div>
+            </div>
+            <div class="ct-route-line">
+              <span class="ct-route-pill">${c.Transit_Time} days transit</span>
+            </div>
+            <div class="ct-route-node" style="text-align:right;">
+              <div class="ct-route-node-label">Destination Port</div>
+              <div class="ct-route-node-val">${c.Destination_Port}</div>
+            </div>
+          </div>
+
+          <div class="ct-meta-strip">
+            <div class="ct-meta-tile">
+              <div class="ct-meta-tile-label">Delivery Type</div>
+              <div class="ct-meta-tile-val">${c.Delivery_Type}</div>
+            </div>
+            <div class="ct-meta-tile">
+              <div class="ct-meta-tile-label">Location</div>
+              <div class="ct-meta-tile-val">${c.Location}</div>
+            </div>
+            <div class="ct-meta-tile">
+              <div class="ct-meta-tile-label">Type</div>
+              <div class="ct-meta-tile-val">${c.Type}</div>
+            </div>
+            <div class="ct-meta-tile">
+              <div class="ct-meta-tile-label">US WH Name</div>
+              <div class="ct-meta-tile-val">${c.US_WH_Name}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Horizontal Milestone Timeline -->
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Milestone Timeline</h2>
+              <p class="card-takeaway">End-to-end shipment progression from origin warehouse dispatch through final delivery</p>
+            </div>
+          </div>
+          <div class="ct-stepper">
+            ${milestones.map(m => `
+              <div class="ct-step ${m.cls}">
+                <div class="ct-step-circle">${m.icon}</div>
+                <div>
+                  <div class="ct-step-label">${m.label}</div>
+                  <div class="ct-step-date">${fmtDateDisplay(m.date)}</div>
+                  ${m.overdue ? `<div class="ct-step-flag">Overdue</div>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Product / SKU Commercial Table -->
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Product / SKU Line Items (${c.skuCount})</h2>
+              <p class="card-takeaway">All commercial line items carried in container ${c.Container_No}</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="dh-table">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th class="num">Cases</th>
+                  <th class="num">Box / Case</th>
+                  <th class="num">Boxes</th>
+                  <th class="num">QTY in Box</th>
+                  <th class="num">Unit Price / Box</th>
+                  <th class="num">Commission / Box</th>
+                  <th class="num">Total Price / Box</th>
+                  <th class="num">Total Amount</th>
+                  <th>Supplier</th>
+                  <th>Invoice No</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${c.lines.map(l => `
+                  <tr>
+                    <td><strong>${l.SKU}</strong></td>
+                    <td class="num">${fmtNum(l.Cases)}</td>
+                    <td class="num">${fmtNum(l.Box_per_Case)}</td>
+                    <td class="num">${fmtNum(l.Total_Boxes)}</td>
+                    <td class="num">${fmtNum(l.QTY_in_Box)}</td>
+                    <td class="num">${fmtUsd(l.Unit_price_per_Box)}</td>
+                    <td class="num">${fmtUsd(l.Commission_per_Box)}</td>
+                    <td class="num">${fmtUsd(l.Total_price_per_Box)}</td>
+                    <td class="num"><strong>${fmtUsd(l.Total_Amount_per_SKU)}</strong></td>
+                    <td>${l.Supplier_Name}</td>
+                    <td><code>${l.Invoice_No}</code></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Totals (${c.skuCount} SKUs)</td>
+                  <td class="num">${fmtNum(c.totalCases)}</td>
+                  <td class="num">—</td>
+                  <td class="num">${fmtNum(c.totalBoxes)}</td>
+                  <td class="num">${fmtNum(c.totalQty)}</td>
+                  <td class="num">—</td>
+                  <td class="num">—</td>
+                  <td class="num">—</td>
+                  <td class="num">${fmtUsd(c.totalAmount)}</td>
+                  <td colspan="2"></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        <!-- Logistics & Commercial Details Panel -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Logistics &amp; Commercial Details</h2>
+              <p class="card-takeaway">Key transit, arrival, inventory reflection &amp; aging metadata</p>
+            </div>
+          </div>
+          <div class="ct-kv-grid">
+            <div class="ct-kv-item"><div class="ct-kv-label">Transit Time</div><div class="ct-kv-val">${c.Transit_Time} days</div></div>
+            <div class="ct-kv-item"><div class="ct-kv-label">WH Arrival Month</div><div class="ct-kv-val">${c.WH_Arrival_Month}</div></div>
+            <div class="ct-kv-item"><div class="ct-kv-label">Month / Year</div><div class="ct-kv-val">${c.Month_Year}</div></div>
+            <div class="ct-kv-item"><div class="ct-kv-label">Month Diff</div><div class="ct-kv-val">${c.Month_diff}</div></div>
+            <div class="ct-kv-item"><div class="ct-kv-label">Aging</div><div class="ct-kv-val" style="margin-top:4px;">${agingBadge(c.Aging)}</div></div>
+            <div class="ct-kv-item"><div class="ct-kv-label">Status</div><div class="ct-kv-val" style="margin-top:4px;">${statusPill(c.Status)}</div></div>
+            <div class="ct-kv-item"><div class="ct-kv-label">Reflecting in WH Inventory</div><div class="ct-kv-val">${c.Reflecting_in_WH_Inventory}</div></div>
+            <div class="ct-kv-item"><div class="ct-kv-label">Main Container No</div><div class="ct-kv-val">${c.Main_Container_No}</div></div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('ctBackBtn').addEventListener('click', () => {
+        state.selectedContainerNo = null;
+        renderListView();
+      });
+
+      document.getElementById('ctCopyBtn').addEventListener('click', () => {
+        const text = c.Container_No;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast(`Copied: ${text}`)).catch(() => fallbackCopy(text));
+        } else {
+          fallbackCopy(text);
+        }
+      });
+
+      document.getElementById('ctExportSkuBtn').addEventListener('click', () => {
+        DH_UI.exportCsv(`container_${c.Main_Container_No}_skus.csv`, c.lines, [
+          { key: 'Container_No', label: 'Container_No' },
+          { key: 'SKU', label: 'SKU' },
+          { key: 'Cases', label: 'Cases' },
+          { key: 'Box_per_Case', label: 'Box_per_Case' },
+          { key: 'Total_Boxes', label: 'Total_Boxes' },
+          { key: 'QTY_in_Box', label: 'QTY_in_Box' },
+          { key: 'Unit_price_per_Box', label: 'Unit_price_per_Box' },
+          { key: 'Commission_per_Box', label: 'Commission_per_Box' },
+          { key: 'Total_price_per_Box', label: 'Total_price_per_Box' },
+          { key: 'Total_Amount_per_SKU', label: 'Total_Amount_per_SKU' },
+          { key: 'Supplier_Name', label: 'Supplier_Name' },
+          { key: 'Invoice_No', label: 'Invoice_No' }
+        ]);
+      });
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); showToast(`Copied: ${text}`); } catch { showToast(text); }
+      document.body.removeChild(ta);
+    }
+
+    // Boot into List View
+    renderListView();
   </script>
 </body>
 </html>
